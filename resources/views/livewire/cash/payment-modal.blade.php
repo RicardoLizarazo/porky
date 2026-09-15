@@ -257,7 +257,19 @@
 
                     <div class="card-body">
 
+                        @php
+                            // Métodos ya usados en OTRAS filas: se deshabilitan en el
+                            // select para no poder registrar el mismo método dos veces.
+                            $usedMethods = collect($payments)->pluck('payment_method')->all();
+                        @endphp
+
                         @foreach($payments as $index=>$payment)
+
+                        @php
+                            $otherUsedMethods = collect($usedMethods)
+                                ->reject(fn ($method, $i) => $i === $index)
+                                ->all();
+                        @endphp
 
                         <div class="row mb-2">
 
@@ -267,13 +279,14 @@
 
                                     wire:model.live="payments.{{ $index }}.payment_method">
 
-                                    <option>Efectivo</option>
-
-                                    <option>Nequi</option>
-
-                                    <option>Daviplata</option>
-
-                                    <option>QR</option>
+                                    @foreach(['Efectivo', 'Nequi', 'Daviplata', 'QR'] as $method)
+                                        <option
+                                            value="{{ $method }}"
+                                            @if(in_array($method, $otherUsedMethods, true)) disabled @endif
+                                        >
+                                            {{ $method }}
+                                        </option>
+                                    @endforeach
 
                                 </select>
 
@@ -329,7 +342,9 @@
 
                             class="btn btn-primary btn-sm"
 
-                            wire:click="addPayment">
+                            wire:click="addPayment"
+
+                            @if(count($payments) >= 4) disabled @endif>
 
                             <i class="fas fa-plus"></i>
 

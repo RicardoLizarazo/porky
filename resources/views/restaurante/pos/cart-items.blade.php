@@ -192,6 +192,22 @@
     </div>
 @endforelse
 
+{{-- COMENTARIO DEL PEDIDO: nota informativa que se imprime en la factura de mesa --}}
+<div class="pos-order-comment mt-3">
+    <small class="text-muted d-block mb-1">
+        <i class="fas fa-comment-alt mr-1"></i>
+        Comentario para la factura
+    </small>
+
+    <textarea
+        maxlength="250"
+        rows="2"
+        class="form-control form-control-sm pos-order-comment-input"
+        placeholder="Ej: mesa junto a la ventana, cliente frecuente..."
+        wire:change="updateOrderComment($event.target.value)"
+    >{{ $order->comment }}</textarea>
+</div>
+
 @push('css')
 <style>
 .pos-qty-controls {
@@ -254,6 +270,11 @@
 .pos-kitchen-note {
     max-width: 260px;
     border-radius: 8px;
+}
+
+.pos-order-comment-input {
+    border-radius: 8px;
+    resize: none;
 }
 
 /* ---- Opciones elegidas por el mesero ---- */

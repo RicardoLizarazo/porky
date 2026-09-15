@@ -607,6 +607,28 @@ class PosOrder extends Component
 
     /*
     |--------------------------------------------------------------------------
+    | COMENTARIO DEL PEDIDO
+    |--------------------------------------------------------------------------
+    | Nota informativa a nivel de pedido (no por item), guardada en
+    | orders.comment. Se imprime en la factura de mesa (orders.ticket-table)
+    | bajo "Comentarios:", para uso del cliente/mesero, no de cocina.
+    */
+
+    public function updateOrderComment($value)
+    {
+        $comment = trim((string) $value);
+
+        if (mb_strlen($comment) > 250) {
+            $comment = mb_substr($comment, 0, 250);
+        }
+
+        $this->order->update([
+            'comment' => $comment ?: null,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | COCINA
     |--------------------------------------------------------------------------
     */
