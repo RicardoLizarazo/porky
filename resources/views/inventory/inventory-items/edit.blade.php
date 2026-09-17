@@ -53,7 +53,11 @@
                                 @endforeach
                             </select>
                             @error('base_unit_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
-                            <small class="text-muted">Cambiar la unidad base no convierte el stock existente.</small>
+                            <small class="text-muted d-block">
+                                Usa la más pequeña en la que consumes/cuentas el producto (ej. Gramo, Mililitro,
+                                Kilogramo), aunque lo compres en otra unidad más grande (Bulto, Canal, Caja).
+                            </small>
+                            <small class="text-danger d-block">Cambiar la unidad base no convierte el stock existente.</small>
                         </div>
                     </div>
 

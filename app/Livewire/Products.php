@@ -9,6 +9,7 @@ use App\Models\KitchenStation;
 use App\Models\ProductRule;
 use App\Models\ProductOption;
 use App\Models\InventoryItem;
+use App\Models\RecipeIngredient;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -72,6 +73,13 @@ class Products extends Component
     public $optionProductName;
     public $productOptions = [];   // [['id'=>1,'name'=>'Con Dulce']
 
+    // Ficha técnica (receta)
+    public $recipeProductId;
+    public $recipeProductName;
+    public $recipeProductHasInventoryLink = false;
+    public $recipeRows = [];   // [['inventory_item_id'=>, 'unit_id'=>, 'quantity'=>]]
+    public $recipeInventoryItems = [];
+
     public function render()
     {
         return view('restaurante.products.index',[
@@ -81,6 +89,25 @@ class Products extends Component
             'inventoryItems' => InventoryItem::active()
                 ->where('type', InventoryItem::TYPE_RESALE)
                 ->pluck('name', 'id'),
+            'recipeCostPreview' => collect($this->recipeRows)->sum(function ($row) {
+                if (empty($row['inventory_item_id']) || empty($row['unit_id']) || $row['quantity'] === '') {
+                    return 0;
+                }
+
+                $item = collect($this->recipeInventoryItems)->firstWhere('id', (int) $row['inventory_item_id']);
+
+                if (!$item) {
+                    return 0;
+                }
+
+                try {
+                    $factor = $item->factorToBase((int) $row['unit_id']);
+                } catch (\InvalidArgumentException $e) {
+                    return 0;
+                }
+
+                return $item->average_cost * $factor * (float) $row['quantity'];
+            }),
         ]);
     }
 
@@ -315,5 +342,98 @@ class Products extends Component
     
         $this->dispatch('success');
         $this->dispatch('options-saved');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | FICHA TÉCNICA (RECETA)
+    |--------------------------------------------------------------------------
+    */
+
+    #[On('product-recipe')]
+    public function manageRecipe($id)
+    {
+        $product = Product::with('recipeIngredients')->findOrFail($id);
+
+        $this->recipeProductId = $product->id;
+        $this->recipeProductName = $product->name;
+        $this->recipeProductHasInventoryLink = (bool) $product->inventory_item_id;
+
+        $this->recipeInventoryItems = InventoryItem::active()
+            ->with('baseUnit', 'itemUnits.unit')
+            ->orderBy('name')
+            ->get();
+
+        $this->recipeRows = $product->recipeIngredients->map(fn ($line) => [
+            'inventory_item_id' => $line->inventory_item_id,
+            'unit_id' => $line->unit_id,
+            'quantity' => $line->quantity,
+        ])->toArray();
+
+        $this->dispatch('open-recipe-modal');
+    }
+
+    public function unitOptionsForRecipeItem($inventoryItemId)
+    {
+        $item = collect($this->recipeInventoryItems)->firstWhere('id', (int) $inventoryItemId);
+
+        if (!$item) {
+            return [];
+        }
+
+        $options = [
+            ['id' => $item->base_unit_id, 'label' => $item->baseUnit->name . ' (' . $item->baseUnit->abbreviation . ')'],
+        ];
+
+        foreach ($item->itemUnits as $itemUnit) {
+            $options[] = [
+                'id' => $itemUnit->unit_id,
+                'label' => $itemUnit->unit->name . ' (' . $itemUnit->unit->abbreviation . ')',
+            ];
+        }
+
+        return $options;
+    }
+
+    public function addRecipeRow()
+    {
+        $this->recipeRows[] = ['inventory_item_id' => '', 'unit_id' => '', 'quantity' => ''];
+    }
+
+    public function removeRecipeRow($index)
+    {
+        unset($this->recipeRows[$index]);
+        $this->recipeRows = array_values($this->recipeRows);
+    }
+
+    public function saveRecipe()
+    {
+        $this->validate([
+            'recipeRows.*.inventory_item_id' => 'required|exists:inventory_items,id',
+            'recipeRows.*.unit_id' => 'required|exists:units,id',
+            'recipeRows.*.quantity' => 'required|numeric|min:0.0001',
+        ]);
+
+        $product = Product::findOrFail($this->recipeProductId);
+
+        $product->recipeIngredients()->delete();
+
+        // Evita romper por dos filas con el mismo ingrediente (choca con el
+        // unique de la tabla) — la última fila capturada gana.
+        $rows = collect($this->recipeRows)
+            ->keyBy('inventory_item_id')
+            ->values();
+
+        foreach ($rows as $row) {
+            RecipeIngredient::create([
+                'product_id' => $product->id,
+                'inventory_item_id' => $row['inventory_item_id'],
+                'unit_id' => $row['unit_id'],
+                'quantity' => $row['quantity'],
+            ]);
+        }
+
+        $this->dispatch('success');
+        $this->dispatch('recipe-saved');
     }
 }

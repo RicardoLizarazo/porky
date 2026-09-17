@@ -32,37 +32,36 @@ class SalesInventorySync
         try {
             $product = $detail->product;
 
-            if (!$product || !$product->inventory_item_id) {
+            if (!$product) {
                 if ($delta > 0) {
                     $this->recordSyncIssue($detail);
                 }
                 return;
             }
 
-            DB::transaction(function () use ($product, $detail, $delta) {
-                $item = InventoryItem::whereKey($product->inventory_item_id)->lockForUpdate()->first();
+            // Producto de reventa (cerveza, gaseosa): 1 unidad de inventario por unidad vendida.
+            if ($product->inventory_item_id) {
+                $this->applyItemDelta($product->inventory_item_id, $detail, $delta);
+                return;
+            }
 
-                if (!$item) {
-                    return;
+            // Plato preparado con ficha técnica: cada ingrediente se descuenta
+            // proporcional a la cantidad vendida.
+            $recipe = $product->recipeIngredients()->with('inventoryItem')->get();
+
+            if ($recipe->isEmpty()) {
+                if ($delta > 0) {
+                    $this->recordSyncIssue($detail);
                 }
+                return;
+            }
 
-                $signedQuantity = -$delta;
-                $newStock = $item->stock + $signedQuantity;
+            DB::transaction(function () use ($recipe, $detail, $delta) {
+                foreach ($recipe as $line) {
+                    $factor = $line->inventoryItem->factorToBase($line->unit_id);
 
-                $item->update(['stock' => $newStock]);
-
-                InventoryMovement::create([
-                    'inventory_item_id' => $item->id,
-                    'type' => $delta > 0
-                        ? InventoryMovement::TYPE_SALE_OUT
-                        : InventoryMovement::TYPE_SALE_REVERSAL_IN,
-                    'quantity' => $signedQuantity,
-                    'unit_cost' => $item->average_cost,
-                    'balance_after' => $newStock,
-                    'reference_id' => $detail->id,
-                    'reference_type' => OrderDetail::class,
-                    'created_by' => Auth::id(),
-                ]);
+                    $this->applyItemDelta($line->inventory_item_id, $detail, $delta * $line->quantity * $factor);
+                }
             });
         } catch (\Throwable $e) {
             Log::error('SalesInventorySync::adjustProductStock falló', [
@@ -71,6 +70,44 @@ class SalesInventorySync
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Aplica un delta (en unidad base del ítem, con signo según se pase) de
+     * inventario referenciado a un OrderDetail: bloquea el ítem, actualiza
+     * stock y deja el movimiento de venta/reversión correspondiente.
+     */
+    private function applyItemDelta(int $itemId, OrderDetail $detail, float $delta): void
+    {
+        if (abs($delta) < 0.0000001) {
+            return;
+        }
+
+        DB::transaction(function () use ($itemId, $detail, $delta) {
+            $item = InventoryItem::whereKey($itemId)->lockForUpdate()->first();
+
+            if (!$item) {
+                return;
+            }
+
+            $signedQuantity = -$delta;
+            $newStock = $item->stock + $signedQuantity;
+
+            $item->update(['stock' => $newStock]);
+
+            InventoryMovement::create([
+                'inventory_item_id' => $item->id,
+                'type' => $delta > 0
+                    ? InventoryMovement::TYPE_SALE_OUT
+                    : InventoryMovement::TYPE_SALE_REVERSAL_IN,
+                'quantity' => $signedQuantity,
+                'unit_cost' => $item->average_cost,
+                'balance_after' => $newStock,
+                'reference_id' => $detail->id,
+                'reference_type' => OrderDetail::class,
+                'created_by' => Auth::id(),
+            ]);
+        });
     }
 
     /**

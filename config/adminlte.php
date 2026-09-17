@@ -616,6 +616,13 @@ return [
                     'can'  => 'inventory_sync_issues.view',
                     'active' => ['inventory-sync-issues*'],
                 ],
+                [
+                    'text' => 'Costo de Platos',
+                    'url'  => 'dish-costs',
+                    'icon' => 'fas fa-utensils',
+                    'can'  => 'dish_costs.view',
+                    'active' => ['dish-costs*'],
+                ],
             ],
         ],
         [

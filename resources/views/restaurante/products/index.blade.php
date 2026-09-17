@@ -21,6 +21,7 @@
         	@include('restaurante.products.create')
             @include('restaurante.products.edit')
             @include('restaurante.products.options')
+            @include('restaurante.products.recipe')
             <div class="card">
                 <div class="card-header">
                     <h3>Productos
@@ -87,6 +88,21 @@
                 Swal.fire({
                     icon: 'success',
                     title: 'Opciones guardadas',
+                    showConfirmButton: false,
+                    timer: 1500
+                });
+            });
+
+            Livewire.on('open-recipe-modal', () => {
+                window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+                $("#modal-recipe").modal();
+            });
+
+            Livewire.on('recipe-saved', () => {
+                $('#modal-recipe').modal('hide');
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Ficha técnica guardada',
                     showConfirmButton: false,
                     timer: 1500
                 });

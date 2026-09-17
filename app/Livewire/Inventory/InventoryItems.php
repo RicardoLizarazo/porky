@@ -22,7 +22,7 @@ class InventoryItems extends Component
     #[Validate('nullable|max:100')]
     public $code;
 
-    #[Validate('required|in:raw_material,resale,packaging,cleaning')]
+    #[Validate('required|in:raw_material,resale,packaging,cleaning,prepared')]
     public $type = 'raw_material';
 
     #[Validate('required|exists:units,id')]

@@ -50,6 +50,11 @@ class Product extends Model
         return $this->belongsTo(InventoryItem::class);
     }
 
+    public function recipeIngredients()
+    {
+        return $this->hasMany(RecipeIngredient::class);
+    }
+
     public function locations()
     {
         return $this->belongsToMany(Location::class)
@@ -115,6 +120,40 @@ class Product extends Model
             ->where('location_id', $locationId)
             ->wherePivot('is_available', true)
             ->exists();
+    }
+
+    /**
+     * Costo del plato según su ficha técnica, calculado en caliente con el
+     * costo promedio vigente de cada ingrediente (nunca se guarda, así que
+     * sube solo cuando sube el costo de un ingrediente).
+     */
+    public function getRecipeCostAttribute(): float
+    {
+        return $this->recipeIngredients
+            ->loadMissing('inventoryItem')
+            ->sum(function (RecipeIngredient $line) {
+                $factor = $line->inventoryItem->factorToBase($line->unit_id);
+
+                return $line->inventoryItem->average_cost * $factor * $line->quantity;
+            });
+    }
+
+    /**
+     * Costo efectivo del producto: si está vinculado a un producto de
+     * inventario de reventa, ese costo gana; si no, el de su receta; si no
+     * tiene ninguno configurado, null (sin ficha cargada).
+     */
+    public function getEffectiveCostAttribute(): ?float
+    {
+        if ($this->inventory_item_id) {
+            return $this->inventoryItem?->average_cost;
+        }
+
+        if ($this->recipeIngredients->isNotEmpty()) {
+            return $this->recipe_cost;
+        }
+
+        return null;
     }
 
     /*

@@ -10,12 +10,14 @@ class InventoryItem extends Model
     const TYPE_RESALE = 'resale';
     const TYPE_PACKAGING = 'packaging';
     const TYPE_CLEANING = 'cleaning';
+    const TYPE_PREPARED = 'prepared';
 
     public static array $types = [
         self::TYPE_RAW_MATERIAL => 'Materia prima',
         self::TYPE_RESALE => 'Reventa',
         self::TYPE_PACKAGING => 'Empaque',
         self::TYPE_CLEANING => 'Aseo',
+        self::TYPE_PREPARED => 'Preparado interno (por tanda)',
     ];
 
     protected $fillable = [
