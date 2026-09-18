@@ -27,6 +27,14 @@
             </thead>
             <tbody>
                 @foreach($details as $index => $row)
+                    @php
+                        $equivalence = $this->baseEquivalence(
+                            $row['inventory_item_id'] ?? null,
+                            $row['unit_id'] ?? null,
+                            $row['quantity'] ?? null,
+                            $row['unit_cost'] ?? null
+                        );
+                    @endphp
                     <tr wire:key="detail-{{ $index }}">
                         <td>
                             <select class="form-control form-control-sm @error('details.'.$index.'.inventory_item_id') is-invalid @enderror"
@@ -40,7 +48,7 @@
                         </td>
                         <td>
                             <select class="form-control form-control-sm @error('details.'.$index.'.unit_id') is-invalid @enderror"
-                                    wire:model.defer="details.{{ $index }}.unit_id"
+                                    wire:model.live="details.{{ $index }}.unit_id"
                                     {{ $readOnly ? 'disabled' : '' }}>
                                 <option value="">Unidad...</option>
                                 @foreach($this->unitOptionsForItem($row['inventory_item_id']) as $unit)
@@ -51,14 +59,22 @@
                         <td>
                             <input type="number" step="0.0001" min="0"
                                    class="form-control form-control-sm @error('details.'.$index.'.quantity') is-invalid @enderror"
+                                   placeholder="Cant. en esa unidad"
                                    wire:model.live.debounce.400ms="details.{{ $index }}.quantity"
                                    {{ $readOnly ? 'disabled' : '' }}>
+                            @if($equivalence && $equivalence['quantity'] !== null)
+                                <small class="text-info d-block">≈ {{ number_format($equivalence['quantity'], 2) }} {{ $equivalence['base_abbr'] }}</small>
+                            @endif
                         </td>
                         <td>
                             <input type="number" step="0.0001" min="0"
                                    class="form-control form-control-sm @error('details.'.$index.'.unit_cost') is-invalid @enderror"
+                                   placeholder="$ por esa unidad"
                                    wire:model.live.debounce.400ms="details.{{ $index }}.unit_cost"
                                    {{ $readOnly ? 'disabled' : '' }}>
+                            @if($equivalence && $equivalence['unit_cost'] !== null)
+                                <small class="text-info d-block">≈ ${{ number_format($equivalence['unit_cost'], 2) }}/{{ $equivalence['base_abbr'] }}</small>
+                            @endif
                         </td>
                         <td class="align-middle">
                             ${{ number_format(($row['quantity'] ?: 0) * ($row['unit_cost'] ?: 0), 2) }}

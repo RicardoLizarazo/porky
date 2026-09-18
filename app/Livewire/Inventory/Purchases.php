@@ -111,6 +111,39 @@ class Purchases extends Component
         return $options;
     }
 
+    /**
+     * Equivalencia en vivo de una línea, para que el usuario compruebe que
+     * la cantidad/costo que escribió tiene sentido antes de guardar (ej.
+     * "1 Kilogramo = 1.000 Gramo" y "$4.000/Kilogramo = $4/Gramo").
+     */
+    public function baseEquivalence($itemId, $unitId, $quantity, $unitCost)
+    {
+        $item = collect($this->supplierItems)->firstWhere('id', (int) $itemId);
+
+        if (!$item || !$unitId) {
+            return null;
+        }
+
+        try {
+            $factor = $item->factorToBase((int) $unitId);
+        } catch (\InvalidArgumentException $e) {
+            return null;
+        }
+
+        // en la propia unidad base no hay nada que traducir
+        if ((int) $unitId === (int) $item->base_unit_id) {
+            return null;
+        }
+
+        $baseAbbr = $item->baseUnit->abbreviation ?? '';
+
+        return [
+            'quantity' => $quantity !== '' && $quantity !== null ? ((float) $quantity * $factor) : null,
+            'unit_cost' => $unitCost !== '' && $unitCost !== null ? ((float) $unitCost / $factor) : null,
+            'base_abbr' => $baseAbbr,
+        ];
+    }
+
     #[On('create')]
     public function create()
     {

@@ -623,6 +623,27 @@ return [
                     'can'  => 'dish_costs.view',
                     'active' => ['dish-costs*'],
                 ],
+                [
+                    'text' => 'Desposte',
+                    'url'  => 'despostes',
+                    'icon' => 'fas fa-drumstick-bite',
+                    'can'  => 'despostes.view',
+                    'active' => ['despostes*'],
+                ],
+                [
+                    'text' => 'Merma',
+                    'url'  => 'mermas',
+                    'icon' => 'fas fa-recycle',
+                    'can'  => 'mermas.view',
+                    'active' => ['mermas*'],
+                ],
+                [
+                    'text' => 'Producción por Tanda',
+                    'url'  => 'production-batches',
+                    'icon' => 'fas fa-industry',
+                    'can'  => 'production_batches.view',
+                    'active' => ['production-batches*'],
+                ],
             ],
         ],
         [

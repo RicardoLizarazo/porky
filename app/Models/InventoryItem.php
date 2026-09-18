@@ -76,6 +76,11 @@ class InventoryItem extends Model
         return $this->hasMany(PurchaseDetail::class);
     }
 
+    public function batchRecipeIngredients()
+    {
+        return $this->hasMany(BatchRecipeIngredient::class, 'output_inventory_item_id');
+    }
+
     /*
     |--------------------------------------------------------------------------
     | SCOPES

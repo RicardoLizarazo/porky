@@ -112,6 +112,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/price-history', fn() => view('livewire.inventory.price-history'))->name('price-history');
     Route::get('/inventory-sync-issues', fn() => view('livewire.inventory.sync-issues'))->name('inventory-sync-issues');
     Route::get('/dish-costs', fn() => view('livewire.inventory.dish-costs'))->name('dish-costs');
+    Route::get('/mermas', fn() => view('livewire.inventory.mermas'))->name('mermas');
+    Route::get('/despostes', fn() => view('livewire.inventory.despostes'))->name('despostes');
+    Route::get('/production-batches', fn() => view('livewire.inventory.production-batches'))->name('production-batches');
 
     Route::get('/pos/{order}', function (\App\Models\Order $order) {
         return view('livewire.pos-order', compact('order'));

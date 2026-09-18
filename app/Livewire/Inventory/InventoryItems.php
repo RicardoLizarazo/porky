@@ -5,6 +5,7 @@ namespace App\Livewire\Inventory;
 use Livewire\Component;
 use App\Models\InventoryItem;
 use App\Models\InventoryItemUnit;
+use App\Models\BatchRecipeIngredient;
 use App\Models\Unit;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Validate;
@@ -46,6 +47,12 @@ class InventoryItems extends Component
     public $units = [];
     public $types = [];
 
+    // Ficha de producción (para items tipo 'prepared', ej. Longaniza, Rellena)
+    public $batchProductId;
+    public $batchProductName;
+    public $batchRows = [];   // [['ingredient_inventory_item_id'=>, 'unit_id'=>, 'quantity'=>]]
+    public $batchInventoryItems = [];
+
     public function mount()
     {
         if (!Auth::user()?->can('inventory_items.view')) {
@@ -62,6 +69,25 @@ class InventoryItems extends Component
             'totalValue' => InventoryItem::query()
                 ->selectRaw('SUM(stock * average_cost) as total')
                 ->value('total') ?? 0,
+            'batchCostPreview' => collect($this->batchRows)->sum(function ($row) {
+                if (empty($row['ingredient_inventory_item_id']) || empty($row['unit_id']) || ($row['quantity'] ?? '') === '') {
+                    return 0;
+                }
+
+                $item = collect($this->batchInventoryItems)->firstWhere('id', (int) $row['ingredient_inventory_item_id']);
+
+                if (!$item) {
+                    return 0;
+                }
+
+                try {
+                    $factor = $item->factorToBase((int) $row['unit_id']);
+                } catch (\InvalidArgumentException $e) {
+                    return 0;
+                }
+
+                return $item->average_cost * $factor * (float) $row['quantity'];
+            }),
         ]);
     }
 
@@ -197,5 +223,96 @@ class InventoryItems extends Component
         } catch (\Exception $e) {
             $this->dispatch('error', 'No se puede eliminar: el producto tiene movimientos o compras asociadas.');
         }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | FICHA DE PRODUCCIÓN (RECETA DE TANDA)
+    |--------------------------------------------------------------------------
+    */
+
+    #[On('inventory-item-batch-recipe')]
+    public function manageBatchRecipe($id)
+    {
+        $item = InventoryItem::with('batchRecipeIngredients')->findOrFail($id);
+
+        $this->batchProductId = $item->id;
+        $this->batchProductName = $item->name;
+
+        $this->batchInventoryItems = InventoryItem::active()
+            ->where('id', '!=', $item->id)
+            ->with('baseUnit', 'itemUnits.unit')
+            ->orderBy('name')
+            ->get();
+
+        $this->batchRows = $item->batchRecipeIngredients->map(fn ($line) => [
+            'ingredient_inventory_item_id' => $line->ingredient_inventory_item_id,
+            'unit_id' => $line->unit_id,
+            'quantity' => $line->quantity,
+        ])->toArray();
+
+        $this->dispatch('open-batch-recipe-modal');
+    }
+
+    public function unitOptionsForBatchIngredient($inventoryItemId)
+    {
+        $item = collect($this->batchInventoryItems)->firstWhere('id', (int) $inventoryItemId);
+
+        if (!$item) {
+            return [];
+        }
+
+        $options = [
+            ['id' => $item->base_unit_id, 'label' => $item->baseUnit->name . ' (' . $item->baseUnit->abbreviation . ')'],
+        ];
+
+        foreach ($item->itemUnits as $itemUnit) {
+            $options[] = [
+                'id' => $itemUnit->unit_id,
+                'label' => $itemUnit->unit->name . ' (' . $itemUnit->unit->abbreviation . ')',
+            ];
+        }
+
+        return $options;
+    }
+
+    public function addBatchRow()
+    {
+        $this->batchRows[] = ['ingredient_inventory_item_id' => '', 'unit_id' => '', 'quantity' => ''];
+    }
+
+    public function removeBatchRow($index)
+    {
+        unset($this->batchRows[$index]);
+        $this->batchRows = array_values($this->batchRows);
+    }
+
+    public function saveBatchRecipe()
+    {
+        $this->validate([
+            'batchRows.*.ingredient_inventory_item_id' => 'required|exists:inventory_items,id',
+            'batchRows.*.unit_id' => 'required|exists:units,id',
+            'batchRows.*.quantity' => 'required|numeric|min:0.0001',
+        ]);
+
+        $item = InventoryItem::findOrFail($this->batchProductId);
+
+        $item->batchRecipeIngredients()->delete();
+
+        $rows = collect($this->batchRows)
+            ->keyBy('ingredient_inventory_item_id')
+            ->values();
+
+        foreach ($rows as $row) {
+            BatchRecipeIngredient::create([
+                'output_inventory_item_id' => $item->id,
+                'ingredient_inventory_item_id' => $row['ingredient_inventory_item_id'],
+                'unit_id' => $row['unit_id'],
+                'quantity' => $row['quantity'],
+            ]);
+        }
+
+        $this->dispatch('success');
+        $this->dispatch('batch-recipe-saved');
     }
 }

@@ -31,6 +31,7 @@
         <div class="col-12">
             @include('inventory.inventory-items.create')
             @include('inventory.inventory-items.edit')
+            @include('inventory.inventory-items.batch-recipe')
             <div class="card">
                 <div class="card-header">
                     <h3>Productos de Inventario
@@ -96,6 +97,16 @@
 
         Livewire.on('error', (message) => {
             Swal.fire({ icon: 'error', title: 'No se pudo completar la acción', text: Array.isArray(message) ? message[0] : message });
+        });
+
+        Livewire.on('open-batch-recipe-modal', () => {
+            window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+            $('#modal-batch-recipe').modal('show');
+        });
+
+        Livewire.on('batch-recipe-saved', () => {
+            $('#modal-batch-recipe').modal('hide');
+            Swal.fire({ icon: 'success', title: 'Ficha de producción guardada', showConfirmButton: false, timer: 1500 });
         });
     });
 </script>

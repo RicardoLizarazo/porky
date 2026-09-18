@@ -13,6 +13,10 @@ class InventoryMovement extends Model
     const TYPE_ADJUSTMENT = 'adjustment';
     const TYPE_SALE_OUT = 'sale_out';
     const TYPE_SALE_REVERSAL_IN = 'sale_reversal_in';
+    const TYPE_TRANSFORMATION_OUT = 'transformation_out';
+    const TYPE_TRANSFORMATION_IN = 'transformation_in';
+    const TYPE_PRODUCTION_OUT = 'production_out';
+    const TYPE_PRODUCTION_IN = 'production_in';
 
     public static array $types = [
         self::TYPE_PURCHASE_IN => 'Entrada por compra',
@@ -22,6 +26,10 @@ class InventoryMovement extends Model
         self::TYPE_ADJUSTMENT => 'Ajuste',
         self::TYPE_SALE_OUT => 'Salida por venta',
         self::TYPE_SALE_REVERSAL_IN => 'Reversión de venta',
+        self::TYPE_TRANSFORMATION_OUT => 'Salida por desposte/merma',
+        self::TYPE_TRANSFORMATION_IN => 'Entrada por desposte/merma',
+        self::TYPE_PRODUCTION_OUT => 'Consumo por producción',
+        self::TYPE_PRODUCTION_IN => 'Entrada por producción (tanda)',
     ];
 
     protected $fillable = [
