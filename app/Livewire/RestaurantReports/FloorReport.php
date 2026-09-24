@@ -72,8 +72,27 @@ class FloorReport extends Component
             ->get()
             ->groupBy('floor_id');
     
-        // 3. Combinar
-        $this->salesByFloor = $floors->map(function ($floor) use ($paymentsByFloor) {
+        // 3. Costo de lo vendido por piso (para calcular utilidad), excluyendo
+        // empaques/aseo (esos no son "lo que se vendió" como plato/producto)
+        $costsByFloor = DB::table('inventory_movements as im')
+            ->join('order_details as od', function ($join) {
+                $join->on('od.id', '=', 'im.reference_id')
+                    ->where('im.reference_type', '=', \App\Models\OrderDetail::class);
+            })
+            ->join('orders as o', 'o.id', '=', 'od.order_id')
+            ->join('inventory_items as ii', 'ii.id', '=', 'im.inventory_item_id')
+            ->whereIn('im.type', ['sale_out', 'sale_reversal_in'])
+            ->whereNotIn('ii.type', ['packaging', 'cleaning'])
+            ->where('o.is_paid', 1)
+            ->when($this->location_id, fn($q) => $q->where('o.location_id', $this->location_id))
+            ->when($this->floor_id, fn($q) => $q->where('o.floor_id', $this->floor_id))
+            ->whereBetween('o.created_at', $this->getDateRange())
+            ->select('o.floor_id', DB::raw('SUM(-im.quantity * im.unit_cost) as cost'))
+            ->groupBy('o.floor_id')
+            ->pluck('cost', 'floor_id');
+
+        // 4. Combinar
+        $this->salesByFloor = $floors->map(function ($floor) use ($paymentsByFloor, $costsByFloor) {
     
             $methodTotals = [];
             foreach ($this->paymentMethods as $key => $label) {
@@ -88,7 +107,9 @@ class FloorReport extends Component
             }
     
             $floor->payments = $methodTotals;
-    
+            $floor->cost = (float) ($costsByFloor[$floor->floor_id] ?? 0);
+            $floor->utility = (float) $floor->total - $floor->cost;
+
             return $floor;
         });
     }

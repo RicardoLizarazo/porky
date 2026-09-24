@@ -21,6 +21,10 @@ class ReportsModule extends Component
 
     public $data = [];
 
+    // sólo aplica al reporte "products": false = más vendidos (cantidad),
+    // true = más rentables (utilidad)
+    public $sortByUtility = false;
+
     const STATUS_DELIVERED = 5;
 
     public function mount($type = 'products')
@@ -36,7 +40,7 @@ class ReportsModule extends Component
 
     public function updated($field)
     {
-        if (in_array($field, ['from', 'to', 'report'])) {
+        if (in_array($field, ['from', 'to', 'report', 'sortByUtility'])) {
             $this->generate();
         }
     }
@@ -90,6 +94,7 @@ class ReportsModule extends Component
             ->join('orders as o', 'o.id', '=', 'od.order_id')
             ->join('products as p', 'p.id', '=', 'od.product_id')
             ->select(
+                'p.id',
                 'p.name',
                 DB::raw('SUM(od.quantity) as quantity'),
                 DB::raw('SUM(od.subtotal) as total'),
@@ -100,10 +105,50 @@ class ReportsModule extends Component
 
         $this->applyDateFilter($query, $from, $to, 'o');
 
+        $rows = $query->groupBy('p.id', 'p.name')->get();
+
+        $costsByProduct = $this->productCosts($from, $to);
+
+        $rows = $rows->map(function ($row) use ($costsByProduct) {
+            $cost = (float) ($costsByProduct[$row->id] ?? 0);
+
+            $row->cost = $cost;
+            $row->utility = (float) $row->total - $cost;
+            $row->utility_percent = $row->total > 0 ? ($row->utility / (float) $row->total) * 100 : 0;
+
+            return $row;
+        });
+
+        return $this->sortByUtility
+            ? $rows->sortByDesc('utility')->values()
+            : $rows->sortByDesc('quantity')->values();
+    }
+
+    /**
+     * Costo real de lo vendido por producto, sumando todos los movimientos
+     * de venta/reversión referenciados a sus líneas de pedido (cubre tanto
+     * productos de reventa como platos con receta de varios ingredientes),
+     * excluyendo empaques/aseo para no inflar el costo del plato.
+     */
+    private function productCosts($from, $to)
+    {
+        $query = DB::table('inventory_movements as im')
+            ->join('order_details as od', function ($join) {
+                $join->on('od.id', '=', 'im.reference_id')
+                    ->where('im.reference_type', '=', \App\Models\OrderDetail::class);
+            })
+            ->join('orders as o', 'o.id', '=', 'od.order_id')
+            ->join('inventory_items as ii', 'ii.id', '=', 'im.inventory_item_id')
+            ->whereIn('im.type', ['sale_out', 'sale_reversal_in'])
+            ->whereNotIn('ii.type', ['packaging', 'cleaning'])
+            ->where('o.status_id', self::STATUS_DELIVERED);
+
+        $this->applyDateFilter($query, $from, $to, 'o');
+
         return $query
-            ->groupBy('p.name')
-            ->orderByDesc('quantity')
-            ->get();
+            ->select('od.product_id', DB::raw('SUM(-im.quantity * im.unit_cost) as cost'))
+            ->groupBy('od.product_id')
+            ->pluck('cost', 'product_id');
     }
 
     private function customers($from, $to)

@@ -15,7 +15,7 @@ class InventoryMovements extends Component
     #[Validate('required|exists:inventory_items,id')]
     public $inventory_item_id;
 
-    #[Validate('required|in:waste_out,employee_consumption_out,adjustment')]
+    #[Validate('required|in:waste_out,employee_consumption_out,consumption_out,adjustment')]
     public $type = 'waste_out';
 
     /** sólo aplica cuando type = adjustment */
@@ -43,6 +43,7 @@ class InventoryMovements extends Component
         $this->types = [
             InventoryMovement::TYPE_WASTE_OUT => InventoryMovement::$types[InventoryMovement::TYPE_WASTE_OUT],
             InventoryMovement::TYPE_EMPLOYEE_CONSUMPTION_OUT => InventoryMovement::$types[InventoryMovement::TYPE_EMPLOYEE_CONSUMPTION_OUT],
+            InventoryMovement::TYPE_CONSUMPTION_OUT => InventoryMovement::$types[InventoryMovement::TYPE_CONSUMPTION_OUT],
             InventoryMovement::TYPE_ADJUSTMENT => InventoryMovement::$types[InventoryMovement::TYPE_ADJUSTMENT],
         ];
     }
@@ -82,7 +83,7 @@ class InventoryMovements extends Component
     {
         $rules = [
             'inventory_item_id' => 'required|exists:inventory_items,id',
-            'type' => 'required|in:waste_out,employee_consumption_out,adjustment',
+            'type' => 'required|in:waste_out,employee_consumption_out,consumption_out,adjustment',
             'quantity' => 'required|numeric|min:0.0001',
             'reason_note' => 'required|min:5',
         ];

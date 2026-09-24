@@ -68,6 +68,8 @@
                         <th>Piso</th>
                         <th class="text-right">Pedidos</th>
                         <th class="text-right">Total</th>
+                        <th class="text-right">Costo</th>
+                        <th class="text-right">Utilidad</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -78,10 +80,16 @@
                             <td class="text-right">
                                 $ {{ number_format($row->total, 0, ',', '.') }}
                             </td>
+                            <td class="text-right text-danger">
+                                $ {{ number_format($row->cost, 0, ',', '.') }}
+                            </td>
+                            <td class="text-right font-weight-bold {{ $row->utility >= 0 ? 'text-success' : 'text-danger' }}">
+                                $ {{ number_format($row->utility, 0, ',', '.') }}
+                            </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="3" class="text-center">Sin información</td>
+                            <td colspan="5" class="text-center">Sin información</td>
                         </tr>
                     @endforelse
                 </tbody>

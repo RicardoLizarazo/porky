@@ -64,8 +64,8 @@ class Orders extends Component
 
     public function mount()
     {
-        if (!Auth::user()?->can('users.view')) {
-            abort(403, 'No tienes permiso para acceder a esta secci¨®n.');
+        if (!Auth::user()?->can('orders.view')) {
+            abort(403, 'No tienes permiso para acceder a esta secciï¿½ï¿½n.');
         }
 
         $this->dispatch('check-order-focus');
@@ -192,8 +192,8 @@ class Orders extends Component
 
         // ---- PRODUCTOS CANCELADOS (ya enviados a cocina y luego
         // eliminados del pedido) ----
-        // El OrderDetail original ya no existe (se borr¨®), as¨ª que la
-        // ¨²nica fuente de este historial es kitchen_order_details.
+        // El OrderDetail original ya no existe (se borrï¿½ï¿½), asï¿½ï¿½ que la
+        // ï¿½ï¿½nica fuente de este historial es kitchen_order_details.
         $this->cancelledItems = $this->is_table_order
             ? KitchenOrderDetail::whereHas('kitchenOrder', function ($q) use ($order) {
                     $q->where('order_id', $order->id);
@@ -490,7 +490,7 @@ class Orders extends Component
         ]);
 
         $this->dispatch('refreshDatatable');
-        $this->dispatch('success', message: 'M¨¦todo de pago actualizado');
+        $this->dispatch('success', message: 'Mï¿½ï¿½todo de pago actualizado');
     }
 
     #[On('apply-new-filter')]

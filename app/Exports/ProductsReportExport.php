@@ -16,6 +16,9 @@ class ProductsReportExport implements FromCollection
                 'Cantidad' => $row->quantity,
                 'Total' => $row->total,
                 'Promedio' => $row->avg_price,
+                'Costo' => $row->cost ?? null,
+                'Utilidad' => $row->utility ?? null,
+                'Utilidad %' => isset($row->utility_percent) ? round($row->utility_percent, 2) : null,
             ];
         });
     }

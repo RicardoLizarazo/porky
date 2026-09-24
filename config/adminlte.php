@@ -644,6 +644,27 @@ return [
                     'can'  => 'production_batches.view',
                     'active' => ['production-batches*'],
                 ],
+                [
+                    'text' => 'Cierre Semanal',
+                    'url'  => 'inventory-weeks',
+                    'icon' => 'fas fa-calendar-check',
+                    'can'  => 'inventory_weeks.view',
+                    'active' => ['inventory-weeks*'],
+                ],
+                [
+                    'text' => 'Informe Semanal',
+                    'url'  => 'weekly-profit-report',
+                    'icon' => 'fas fa-chart-pie',
+                    'can'  => 'weekly_profit_report.view',
+                    'active' => ['weekly-profit-report*'],
+                ],
+                [
+                    'text' => 'Informe de Merma',
+                    'url'  => 'waste-report',
+                    'icon' => 'fas fa-trash-alt',
+                    'can'  => 'waste_report.view',
+                    'active' => ['waste-report*'],
+                ],
             ],
         ],
         [
@@ -729,6 +750,13 @@ return [
                     'icon' => 'fas fa-user-tie',
                     'can'  => 'restaurant_reports.waiter',
                     'active' => ['restaurant-reports/waiter*'],
+                ],
+                [
+                    'text' => 'Rentabilidad por Tipo de Pedido',
+                    'url'  => 'restaurant-reports/order-type',
+                    'icon' => 'fas fa-receipt',
+                    'can'  => 'order_type_report.view',
+                    'active' => ['restaurant-reports/order-type*'],
                 ],
                 [
                     'text' => 'Historial Despachos',

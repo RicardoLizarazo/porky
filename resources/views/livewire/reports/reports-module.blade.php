@@ -13,6 +13,13 @@
             <option value="payments">Pagos</option>
         </select>
 
+        @if($report === 'products')
+            <select wire:model.live="sortByUtility" class="form-control">
+                <option value="0">Más vendidos (cantidad)</option>
+                <option value="1">Más rentables (utilidad)</option>
+            </select>
+        @endif
+
         <button wire:click="generate" class="btn btn-primary">
             Generar
         </button>
@@ -34,6 +41,9 @@
                             <th>Cantidad</th>
                             <th>Total</th>
                             <th>Promedio</th>
+                            <th>Costo</th>
+                            <th>Utilidad</th>
+                            <th>Utilidad %</th>
                         @endif
 
                         @if($report === 'customers')
@@ -68,6 +78,11 @@
                                 <td>{{ $row->quantity }}</td>
                                 <td>${{ number_format($row->total, 0) }}</td>
                                 <td>${{ number_format($row->avg_price, 0) }}</td>
+                                <td class="text-danger">${{ number_format($row->cost, 0) }}</td>
+                                <td class="font-weight-bold {{ $row->utility >= 0 ? 'text-success' : 'text-danger' }}">
+                                    ${{ number_format($row->utility, 0) }}
+                                </td>
+                                <td>{{ number_format($row->utility_percent, 1) }}%</td>
                             @endif
 
                             @if($report === 'customers')

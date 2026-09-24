@@ -17,6 +17,8 @@ class InventoryMovement extends Model
     const TYPE_TRANSFORMATION_IN = 'transformation_in';
     const TYPE_PRODUCTION_OUT = 'production_out';
     const TYPE_PRODUCTION_IN = 'production_in';
+    const TYPE_CONSUMPTION_OUT = 'consumption_out';
+    const TYPE_COUNT_ADJUSTMENT = 'count_adjustment';
 
     public static array $types = [
         self::TYPE_PURCHASE_IN => 'Entrada por compra',
@@ -30,6 +32,8 @@ class InventoryMovement extends Model
         self::TYPE_TRANSFORMATION_IN => 'Entrada por desposte/merma',
         self::TYPE_PRODUCTION_OUT => 'Consumo por producción',
         self::TYPE_PRODUCTION_IN => 'Entrada por producción (tanda)',
+        self::TYPE_CONSUMPTION_OUT => 'Consumo',
+        self::TYPE_COUNT_ADJUSTMENT => 'Ajuste por conteo físico',
     ];
 
     protected $fillable = [

@@ -116,6 +116,15 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/despostes', fn() => view('livewire.inventory.despostes'))->name('despostes');
     Route::get('/production-batches', fn() => view('livewire.inventory.production-batches'))->name('production-batches');
 
+    // Inventario (Fase 4 — Entrega 5)
+    Route::get('/inventory-weeks', fn() => view('livewire.inventory.inventory-weeks'))->name('inventory-weeks');
+    Route::get('/inventory-weeks/{week}/count', function (\App\Models\InventoryWeek $week) {
+        return view('livewire.inventory.inventory-week-counts', compact('week'));
+    })->name('inventory-weeks.count');
+    Route::get('/inventory-weeks/{inventoryWeek}/count-sheet', [App\Http\Controllers\InventoryWeekController::class, 'countSheet'])->name('inventory-weeks.count-sheet');
+    Route::get('/weekly-profit-report', fn() => view('livewire.inventory.weekly-profit-report'))->name('weekly-profit-report');
+    Route::get('/waste-report', fn() => view('livewire.inventory.waste-report'))->name('waste-report');
+
     Route::get('/pos/{order}', function (\App\Models\Order $order) {
         return view('livewire.pos-order', compact('order'));
     })->name('pos.show');
@@ -160,6 +169,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/table', fn() => view('restaurant-reports.table'))
         ->name('table');
+
+        Route::get('/order-type', fn() => view('restaurant-reports.order-type'))
+        ->name('order-type');
     });
 
     Route::get('/routes', function () {return view('routes.index');})->name('routes.index');

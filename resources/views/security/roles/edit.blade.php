@@ -60,65 +60,7 @@
                                                             value="{{ $permission->id }}"
                                                             id="perm-{{ $permission->id }}">
                                                         <label class="form-check-label" for="perm-{{ $permission->id }}">
-                                                            @php
-                                                                // Traducción directa en la vista como fallback
-                                                                $name = $permission->name;
-                                                                $parts = explode('.', $name);
-                                                                $moduleKey = $parts[0] ?? '';
-                                                                $actionKey = $parts[1] ?? '';
-                                                                
-                                                                // Traducciones de módulos (completas)
-                                                                $modules = [
-                                                                    'employees'         => 'Empleados',
-                                                                    'users'             => 'Usuarios',
-                                                                    'roles'             => 'Roles',
-                                                                    'permissions'       => 'Permisos',
-                                                                    'approval_profiles' => 'Perfiles de aprobación',
-                                                                    'audit_logs'        => 'Registros de auditoría',
-                                                                    'dashboard'         => 'Panel',
-                                                                    'request_exit'      => 'Solicitudes de Salida',
-                                                                    'settings'          => 'Configuración',
-                                                                    'reports'           => 'Reportes',
-                                                                    'system'            => 'Sistema',
-                                                                    'exit_types'        => 'Tipos de Salida',
-                                                                ];
-                                                                
-                                                                // Traducciones específicas de acciones (completas con tus permisos)
-                                                                $actions = [
-                                                                    // Acciones básicas
-                                                                    'create'              => 'Crear',
-                                                                    'edit'                => 'Editar',
-                                                                    'delete'              => 'Eliminar',
-                                                                    'view'                => 'Ver',
-                                                                    'list'                => 'Listar',
-                                                                    'show'                => 'Mostrar',
-                                                                    'update'              => 'Actualizar',
-                                                                    
-                                                                    // Acciones específicas de tu sistema
-                                                                    'import_excel'        => 'Importar desde Excel',
-                                                                    'export_excel'        => 'Exportar a Excel',
-                                                                    'export_pdf'          => 'Exportar a PDF',
-                                                                    'send_pdf'            => 'Enviar PDF',
-                                                                    'manage_sequence'     => 'Gestionar secuencia',
-                                                                    'remove_area'         => 'Eliminar área',
-                                                                    'add_area'            => 'Agregar área',
-                                                                    'assign'              => 'Asignar',
-                                                                    'assign_permissions'  => 'Asignar permisos',
-                                                                    'assign_role'         => 'Asignar rol',
-                                                                    'approve'             => 'Aprobar',
-                                                                    'reject'              => 'Rechazar',
-                                                                    'filter'              => 'Filtrar',
-                                                                    'access'              => 'Acceder',
-                                                                    'manage'              => 'Gestionar',
-                                                                    'configure'           => 'Configurar',
-                                                                    'deactivate'          => 'Desactivar',
-                                                                ];
-                                                                
-                                                                $moduleTrans = $modules[$moduleKey] ?? ucfirst($moduleKey);
-                                                                $actionTrans = $actions[$actionKey] ?? ucfirst($actionKey);
-                                                                
-                                                                echo $actionTrans && $moduleTrans ? "{$actionTrans} {$moduleTrans}" : $name;
-                                                            @endphp
+                                                            {{ $permission->readable_name }}
                                                         </label>
                                                     </div>
                                                 </div>
