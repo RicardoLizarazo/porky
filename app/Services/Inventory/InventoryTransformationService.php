@@ -108,4 +108,82 @@ class InventoryTransformationService
             return $transformation->load('details.outputItem');
         });
     }
+
+    /**
+     * Anula un desposte/merma ya registrado: restituye el insumo de origen y
+     * descuenta las salidas que generó, dejando un contra-movimiento trazable
+     * en el kardex (igual que una devolución de compra) en vez de borrar o
+     * editar el registro original.
+     *
+     * Solo se puede anular si cada salida generada todavía tiene, como
+     * mínimo, el stock que esta transformación produjo — si ya se vendió, se
+     * usó en una receta o se volvió a transformar, no hay cómo revertirla
+     * sin dejar el inventario en negativo.
+     */
+    public function reverse(InventoryTransformation $transformation, ?int $voidedBy, ?string $voidReason = null): InventoryTransformation
+    {
+        return DB::transaction(function () use ($transformation, $voidedBy, $voidReason) {
+            $transformation = InventoryTransformation::whereKey($transformation->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($transformation->isVoided()) {
+                throw new \RuntimeException('Esta transformación ya fue anulada.');
+            }
+
+            $details = $transformation->details()->with('outputItem')->get();
+
+            foreach ($details as $detail) {
+                $outputItem = InventoryItem::whereKey($detail->output_inventory_item_id)->lockForUpdate()->first();
+
+                if ($outputItem->stock < $detail->quantity) {
+                    throw new \RuntimeException(
+                        "No se puede anular: \"{$outputItem->name}\" ya tiene menos stock disponible ({$outputItem->stock}) que lo que generó esta transformación ({$detail->quantity}) — probablemente ya se vendió, se usó en una receta o se volvió a transformar."
+                    );
+                }
+            }
+
+            foreach ($details as $detail) {
+                $outputItem = InventoryItem::whereKey($detail->output_inventory_item_id)->lockForUpdate()->first();
+
+                $newStock = $outputItem->stock - $detail->quantity;
+                $outputItem->update(['stock' => $newStock]);
+
+                InventoryMovement::create([
+                    'inventory_item_id' => $outputItem->id,
+                    'type' => InventoryMovement::TYPE_TRANSFORMATION_REVERSAL_OUT,
+                    'quantity' => -$detail->quantity,
+                    'unit_cost' => $detail->unit_cost,
+                    'balance_after' => $newStock,
+                    'reference_id' => $transformation->id,
+                    'reference_type' => InventoryTransformation::class,
+                    'created_by' => $voidedBy,
+                ]);
+            }
+
+            $sourceItem = InventoryItem::whereKey($transformation->source_inventory_item_id)->lockForUpdate()->first();
+            $newSourceStock = $sourceItem->stock + $transformation->source_quantity;
+            $sourceItem->update(['stock' => $newSourceStock]);
+
+            InventoryMovement::create([
+                'inventory_item_id' => $sourceItem->id,
+                'type' => InventoryMovement::TYPE_TRANSFORMATION_REVERSAL_IN,
+                'quantity' => $transformation->source_quantity,
+                'unit_cost' => $transformation->source_unit_cost,
+                'balance_after' => $newSourceStock,
+                'reference_id' => $transformation->id,
+                'reference_type' => InventoryTransformation::class,
+                'created_by' => $voidedBy,
+            ]);
+
+            $transformation->update([
+                'status' => InventoryTransformation::STATUS_VOIDED,
+                'voided_at' => now(),
+                'voided_by' => $voidedBy,
+                'void_reason' => $voidReason,
+            ]);
+
+            return $transformation;
+        });
+    }
 }

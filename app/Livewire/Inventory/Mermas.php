@@ -36,6 +36,8 @@ class Mermas extends Component
     public $items = [];
     public $reasons = [];
 
+    public $viewingId;
+
     public function mount()
     {
         if (!Auth::user()?->can('mermas.view')) {
@@ -61,6 +63,9 @@ class Mermas extends Component
             'sourceItem' => $sourceItem,
             'wasteQuantity' => $wasteQuantity,
             'recoveredCost' => $recoveredCost,
+            'viewing' => $this->viewingId
+                ? InventoryTransformation::with(['sourceItem.baseUnit', 'details.outputItem.baseUnit', 'createdBy', 'voidedBy'])->find($this->viewingId)
+                : null,
         ]);
     }
 
@@ -90,6 +95,13 @@ class Mermas extends Component
     {
         $this->resetInput();
         $this->dispatch('open-create-modal');
+    }
+
+    #[On('view')]
+    public function view($id)
+    {
+        $this->viewingId = $id;
+        $this->dispatch('open-view-modal');
     }
 
     public function updatedSourceInventoryItemId($value)
@@ -130,6 +142,25 @@ class Mermas extends Component
         ]);
 
         $this->dispatch('store');
+        $this->dispatch('refreshDatatable');
+    }
+
+    public function anular($id)
+    {
+        if (!Auth::user()?->can('mermas.delete')) {
+            abort(403, 'No tienes permiso para anular mermas.');
+        }
+
+        $transformation = InventoryTransformation::findOrFail($id);
+
+        try {
+            (new InventoryTransformationService())->reverse($transformation, Auth::id());
+        } catch (\RuntimeException $e) {
+            $this->dispatch('error', $e->getMessage());
+            return;
+        }
+
+        $this->dispatch('voided');
         $this->dispatch('refreshDatatable');
     }
 }

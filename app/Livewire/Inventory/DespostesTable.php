@@ -48,6 +48,17 @@ class DespostesTable extends DataTableComponent
             Column::make("Rendimiento")
                 ->label(fn($row) => $this->yieldBadge($row))
                 ->html(),
+
+            Column::make("Estado")
+                ->label(fn($row) => $row->status === 'voided'
+                    ? '<span class="badge badge-secondary">Anulada</span>'
+                    : '<span class="badge badge-success">Confirmada</span>')
+                ->html(),
+
+            Column::make("Acciones", "id")
+                ->format(fn($value, $row) =>
+                    view('inventory.transformations._actions', ['transformation' => $row, 'permissionPrefix' => 'despostes'])
+                )->html(),
         ];
     }
 

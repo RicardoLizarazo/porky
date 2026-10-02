@@ -18,6 +18,7 @@
     <div class="row">
         <div class="col-12">
             @include('inventory.mermas.create')
+            @include('inventory.mermas.view')
             <div class="card">
                 <div class="card-header">
                     <h3>Merma / Alistamiento
@@ -49,9 +50,35 @@
             $('#modal-create').modal('show');
         });
 
+        Livewire.on('open-view-modal', () => {
+            window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+            $('#modal-view').modal('show');
+        });
+
         Livewire.on('store', () => {
             $('#modal-create').modal('hide');
             Swal.fire({ icon: 'success', title: 'Merma registrada correctamente', showConfirmButton: false, timer: 1500 });
+        });
+
+        Livewire.on('confirmVoid', ({ id }) => {
+            Swal.fire({
+                title: '¿Anular esta merma?',
+                text: 'Se restituye la materia prima de origen y se descuenta lo aprovechado. Solo es posible si eso aprovechado todavía está disponible en inventario (no se ha vendido ni usado). Esta acción no se puede deshacer.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, anular',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call('anular', id);
+                }
+            });
+        });
+
+        Livewire.on('voided', () => {
+            Swal.fire({ icon: 'success', title: 'Merma anulada', text: 'El inventario fue revertido.', showConfirmButton: false, timer: 2000 });
         });
 
         Livewire.on('error', (message) => {

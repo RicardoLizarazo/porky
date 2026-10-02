@@ -9,6 +9,9 @@ class InventoryTransformation extends Model
     const TYPE_MERMA = 'merma';
     const TYPE_DESPOSTE = 'desposte';
 
+    const STATUS_CONFIRMED = 'confirmed';
+    const STATUS_VOIDED = 'voided';
+
     const REASON_CLEANING = 'limpieza';
     const REASON_DAMAGED = 'danado';
     const REASON_EXPIRED = 'vencido';
@@ -32,6 +35,10 @@ class InventoryTransformation extends Model
         'event_date',
         'notes',
         'created_by',
+        'status',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
 
     protected $casts = [
@@ -39,6 +46,7 @@ class InventoryTransformation extends Model
         'source_unit_cost' => 'float',
         'total_cost' => 'float',
         'event_date' => 'date',
+        'voided_at' => 'datetime',
     ];
 
     public function sourceItem()
@@ -59,6 +67,16 @@ class InventoryTransformation extends Model
     public function createdBy()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function voidedBy()
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->status === self::STATUS_VOIDED;
     }
 
     /**

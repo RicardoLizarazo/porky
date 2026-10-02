@@ -15,6 +15,8 @@ class InventoryMovement extends Model
     const TYPE_SALE_REVERSAL_IN = 'sale_reversal_in';
     const TYPE_TRANSFORMATION_OUT = 'transformation_out';
     const TYPE_TRANSFORMATION_IN = 'transformation_in';
+    const TYPE_TRANSFORMATION_REVERSAL_OUT = 'transformation_reversal_out';
+    const TYPE_TRANSFORMATION_REVERSAL_IN = 'transformation_reversal_in';
     const TYPE_PRODUCTION_OUT = 'production_out';
     const TYPE_PRODUCTION_IN = 'production_in';
     const TYPE_CONSUMPTION_OUT = 'consumption_out';
@@ -30,6 +32,8 @@ class InventoryMovement extends Model
         self::TYPE_SALE_REVERSAL_IN => 'Reversión de venta',
         self::TYPE_TRANSFORMATION_OUT => 'Salida por desposte/merma',
         self::TYPE_TRANSFORMATION_IN => 'Entrada por desposte/merma',
+        self::TYPE_TRANSFORMATION_REVERSAL_OUT => 'Anulación de desposte/merma (salida)',
+        self::TYPE_TRANSFORMATION_REVERSAL_IN => 'Anulación de desposte/merma (entrada)',
         self::TYPE_PRODUCTION_OUT => 'Consumo por producción',
         self::TYPE_PRODUCTION_IN => 'Entrada por producción (tanda)',
         self::TYPE_CONSUMPTION_OUT => 'Consumo',

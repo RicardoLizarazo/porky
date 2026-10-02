@@ -32,6 +32,8 @@ class Despostes extends Component
     public $items = [];
     public $purchaseOptions = [];
 
+    public $viewingId;
+
     public function mount()
     {
         if (!Auth::user()?->can('despostes.view')) {
@@ -62,6 +64,9 @@ class Despostes extends Component
             'weightTotal' => $weightTotal,
             'assignedValueTotal' => $assignedValueTotal,
             'belowPaidValue' => $totalCost > 0 && $weightTotal > 0 && $assignedValueTotal < $totalCost,
+            'viewing' => $this->viewingId
+                ? InventoryTransformation::with(['sourceItem.baseUnit', 'purchase.supplier', 'details.outputItem.baseUnit', 'createdBy', 'voidedBy'])->find($this->viewingId)
+                : null,
         ]);
     }
 
@@ -110,6 +115,13 @@ class Despostes extends Component
         $this->resetInput();
         $this->addOutput();
         $this->dispatch('open-create-modal');
+    }
+
+    #[On('view')]
+    public function view($id)
+    {
+        $this->viewingId = $id;
+        $this->dispatch('open-view-modal');
     }
 
     public function updatedSourceInventoryItemId($value)
@@ -165,6 +177,25 @@ class Despostes extends Component
         ]);
 
         $this->dispatch('store');
+        $this->dispatch('refreshDatatable');
+    }
+
+    public function anular($id)
+    {
+        if (!Auth::user()?->can('despostes.delete')) {
+            abort(403, 'No tienes permiso para anular desposte.');
+        }
+
+        $transformation = InventoryTransformation::findOrFail($id);
+
+        try {
+            (new InventoryTransformationService())->reverse($transformation, Auth::id());
+        } catch (\RuntimeException $e) {
+            $this->dispatch('error', $e->getMessage());
+            return;
+        }
+
+        $this->dispatch('voided');
         $this->dispatch('refreshDatatable');
     }
 }

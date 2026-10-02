@@ -18,6 +18,7 @@
     <div class="row">
         <div class="col-12">
             @include('inventory.despostes.create')
+            @include('inventory.despostes.view')
             <div class="card">
                 <div class="card-header">
                     <h3>Desposte
@@ -49,9 +50,35 @@
             $('#modal-create').modal('show');
         });
 
+        Livewire.on('open-view-modal', () => {
+            window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+            $('#modal-view').modal('show');
+        });
+
         Livewire.on('store', () => {
             $('#modal-create').modal('hide');
             Swal.fire({ icon: 'success', title: 'Desposte registrado correctamente', showConfirmButton: false, timer: 1500 });
+        });
+
+        Livewire.on('confirmVoid', ({ id }) => {
+            Swal.fire({
+                title: '¿Anular este desposte?',
+                text: 'Se restituye la materia prima de origen y se descuentan las piezas que generó. Solo es posible si esas piezas todavía están disponibles en inventario (no se han vendido ni usado). Esta acción no se puede deshacer.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, anular',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call('anular', id);
+                }
+            });
+        });
+
+        Livewire.on('voided', () => {
+            Swal.fire({ icon: 'success', title: 'Desposte anulado', text: 'El inventario fue revertido.', showConfirmButton: false, timer: 2000 });
         });
 
         Livewire.on('error', (message) => {
