@@ -18,14 +18,8 @@
                     <div class="row">
                         <div class="col-md-4">
                             <label class="font-weight-bold">Proveedor</label>
-                            <select class="form-control @error('supplier_id') is-invalid @enderror"
-                                    wire:model.live="supplier_id">
-                                <option value="">Seleccione...</option>
-                                @foreach($suppliers as $supplier)
-                                    <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
-                                @endforeach
-                            </select>
-                            @error('supplier_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            @include('inventory.purchases._supplier-picker')
+                            @error('supplier_id') <span class="invalid-feedback d-block">{{ $message }}</span> @enderror
                         </div>
 
                         <div class="col-md-4">

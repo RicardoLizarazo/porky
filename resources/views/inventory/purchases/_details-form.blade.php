@@ -35,7 +35,7 @@
                             $row['unit_cost'] ?? null
                         );
                     @endphp
-                    <tr wire:key="detail-{{ $index }}">
+                    <tr wire:key="detail-{{ $purchase_id }}-{{ $supplier_id }}-{{ $index }}">
                         <td>
                             <select class="form-control form-control-sm @error('details.'.$index.'.inventory_item_id') is-invalid @enderror"
                                     wire:model.live="details.{{ $index }}.inventory_item_id"

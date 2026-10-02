@@ -44,10 +44,53 @@
 </div>
 @push('script')
 <script>
+    /* =========================================================
+    SELECT2 — BUSCADOR DE PROVEEDOR
+    ========================================================= */
+
+    window.initSupplierSelect2 = function (modalSelector) {
+        const $outer = $(modalSelector + ' .supplier-picker-outer');
+        const $select = $outer.find('.select2-supplier');
+
+        if (!$select.length) return;
+
+        if ($select.hasClass('select2-hidden-accessible')) {
+            $select.select2('destroy');
+        }
+
+        const isReadOnly = $outer.data('readonly') == 1;
+        $select.prop('disabled', isReadOnly);
+
+        $select.select2({
+            theme: 'bootstrap4',
+            width: '100%',
+            placeholder: 'Buscar proveedor...',
+            allowClear: !isReadOnly,
+            dropdownParent: $(modalSelector),
+        });
+
+        const currentId = $outer.data('supplier-id');
+        $select.val(currentId ? String(currentId) : null).trigger('change.select2');
+
+        // Envía la selección a Livewire a mano — mismo patrón que el
+        // autocompletado de Google Maps en Clientes (componente ignorado
+        // por wire:ignore, así que no hay wire:model nativo que dispare).
+        $select.off('select2:select select2:clear').on('select2:select select2:clear', function () {
+            const componentEl = $outer.closest('[wire\\:id]')[0];
+            if (!componentEl) return;
+
+            const component = Livewire.find(componentEl.getAttribute('wire:id'));
+            if (!component) return;
+
+            component.set('supplier_id', $select.val() || '');
+        });
+    };
+
     document.addEventListener('livewire:init', () => {
         Livewire.on('open-create-modal', () => {
             window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
             $('#modal-create').modal('show');
+            setTimeout(() => initSupplierSelect2('#modal-create'), 300);
         });
 
         Livewire.on('store', () => {
@@ -58,6 +101,7 @@
         Livewire.on('open-edit-modal', () => {
             window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
             $('#modal-edit').modal('show');
+            setTimeout(() => initSupplierSelect2('#modal-edit'), 300);
         });
 
         Livewire.on('update', () => {

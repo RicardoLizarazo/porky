@@ -29,7 +29,7 @@
                 </small>
 
                 @forelse($recipeRows as $i => $row)
-                    <div class="row mb-2 align-items-center" wire:key="recipe-{{ $i }}">
+                    <div class="row mb-2 align-items-center" wire:key="recipe-{{ $recipeProductId }}-{{ $i }}">
                         <div class="col-md-5">
                             <select class="form-control form-control-sm @error('recipeRows.'.$i.'.inventory_item_id') is-invalid @enderror"
                                     wire:model.live="recipeRows.{{ $i }}.inventory_item_id">

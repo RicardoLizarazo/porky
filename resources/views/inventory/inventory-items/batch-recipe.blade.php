@@ -21,7 +21,7 @@
                 </small>
 
                 @forelse($batchRows as $i => $row)
-                    <div class="row mb-2 align-items-center" wire:key="batch-row-{{ $i }}">
+                    <div class="row mb-2 align-items-center" wire:key="batch-row-{{ $batchProductId }}-{{ $i }}">
                         <div class="col-md-5">
                             <select class="form-control form-control-sm @error('batchRows.'.$i.'.ingredient_inventory_item_id') is-invalid @enderror"
                                     wire:model.live="batchRows.{{ $i }}.ingredient_inventory_item_id">
