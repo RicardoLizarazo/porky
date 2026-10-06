@@ -131,6 +131,28 @@
             Swal.fire({ icon: 'success', title: 'Compra confirmada', text: 'El inventario fue actualizado.', showConfirmButton: false, timer: 2000 });
         });
 
+        Livewire.on('confirmVoidPurchase', ({ id }) => {
+            Swal.fire({
+                title: '¿Anular esta compra?',
+                text: 'Se revertirá el inventario: se descuenta el stock que entró y, si nada más tocó esos productos después, también se corrige el costo promedio. Solo es posible si el stock sigue disponible (no se ha vendido ni usado). Esta acción no se puede deshacer.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, anular',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call('anular', id);
+                }
+            });
+        });
+
+        Livewire.on('voided', () => {
+            $('#modal-edit').modal('hide');
+            Swal.fire({ icon: 'success', title: 'Compra anulada', text: 'El inventario fue revertido.', showConfirmButton: false, timer: 2000 });
+        });
+
         Livewire.on('delete', id => {
             Swal.fire({
                 title: '¿Está seguro de eliminar este borrador?',

@@ -39,6 +39,12 @@ class Purchases extends Component
     public $suppliers = [];
     public $supplierItems = [];
 
+    #[Locked]
+    public $voidedAt;
+
+    #[Locked]
+    public $voidedByName;
+
     /** true cuando el modal se abre sólo para consulta (compra confirmada) */
     public $readOnly = false;
 
@@ -66,6 +72,7 @@ class Purchases extends Component
         $this->reset([
             'purchase_id', 'status', 'supplier_id', 'invoice_number',
             'purchase_date', 'notes', 'details', 'supplierItems', 'readOnly',
+            'voidedAt', 'voidedByName',
         ]);
 
         $this->purchase_date = now()->format('Y-m-d');
@@ -260,7 +267,7 @@ class Purchases extends Component
     {
         $this->resetInput();
 
-        $purchase = Purchase::with('details')->findOrFail($id);
+        $purchase = Purchase::with('details', 'voidedBy')->findOrFail($id);
 
         $this->fillFromPurchase($purchase);
         $this->readOnly = true;
@@ -276,6 +283,8 @@ class Purchases extends Component
         $this->invoice_number = $purchase->invoice_number;
         $this->purchase_date = $purchase->purchase_date->format('Y-m-d');
         $this->notes = $purchase->notes;
+        $this->voidedAt = $purchase->voided_at?->format('d/m/Y H:i');
+        $this->voidedByName = $purchase->voidedBy->name ?? null;
 
         $this->loadSupplierItems($purchase->supplier_id);
 
@@ -385,6 +394,96 @@ class Purchases extends Component
         }
 
         $purchase->delete();
+        $this->dispatch('refreshDatatable');
+    }
+
+    /**
+     * Anula una compra ya confirmada: revierte el stock y, si nada más tocó
+     * ese producto desde entonces, también deshace exactamente el efecto que
+     * tuvo sobre el costo promedio ponderado (no sólo el stock) — a
+     * diferencia de la devolución a proveedor, que sólo descuenta stock.
+     * Igual que en Desposte/Merma, el registro original nunca se edita ni se
+     * borra: queda la compra tal cual, marcada como anulada, más el
+     * contra-movimiento trazable en el kardex.
+     */
+    public function anular($id)
+    {
+        if (!Auth::user()?->can('purchases.void')) {
+            abort(403, 'No tienes permiso para anular compras.');
+        }
+
+        $purchase = Purchase::with('details')->findOrFail($id);
+
+        if ($purchase->status !== Purchase::STATUS_CONFIRMED) {
+            $this->dispatch('error', 'Sólo se pueden anular compras confirmadas.');
+            return;
+        }
+
+        try {
+            DB::transaction(function () use ($purchase) {
+                foreach ($purchase->details as $detail) {
+                    $item = InventoryItem::whereKey($detail->inventory_item_id)->lockForUpdate()->first();
+
+                    if ($item->stock < $detail->base_quantity) {
+                        throw new \RuntimeException(
+                            "No se puede anular: \"{$item->name}\" ya tiene menos stock disponible ({$item->stock}) que lo que entró en esta compra ({$detail->base_quantity}) — probablemente ya se vendió, se usó en una receta o se transformó."
+                        );
+                    }
+
+                    $lastMovement = InventoryMovement::where('inventory_item_id', $item->id)
+                        ->orderByDesc('id')
+                        ->first();
+
+                    $isLastMovementThisPurchase = $lastMovement
+                        && $lastMovement->reference_type === Purchase::class
+                        && $lastMovement->reference_id === $purchase->id
+                        && $lastMovement->type === InventoryMovement::TYPE_PURCHASE_IN;
+
+                    if (!$isLastMovementThisPurchase) {
+                        throw new \RuntimeException(
+                            "No se puede anular: \"{$item->name}\" ya tuvo otro movimiento de inventario después de esta compra (otra compra, venta, ajuste, etc.) — el costo promedio ya cambió y no se puede recalcular con precisión. Corrígelo manualmente con un ajuste de inventario."
+                        );
+                    }
+                }
+
+                foreach ($purchase->details as $detail) {
+                    $item = InventoryItem::whereKey($detail->inventory_item_id)->lockForUpdate()->first();
+
+                    $unitCostBase = $detail->base_quantity > 0
+                        ? $detail->subtotal / $detail->base_quantity
+                        : 0;
+
+                    $newStock = $item->stock - $detail->base_quantity;
+                    $newAverage = $newStock > 0
+                        ? (($item->stock * $item->average_cost) - ($detail->base_quantity * $unitCostBase)) / $newStock
+                        : 0;
+
+                    $item->update(['stock' => $newStock, 'average_cost' => $newAverage]);
+
+                    InventoryMovement::create([
+                        'inventory_item_id' => $item->id,
+                        'type' => InventoryMovement::TYPE_PURCHASE_VOID_OUT,
+                        'quantity' => -$detail->base_quantity,
+                        'unit_cost' => $unitCostBase,
+                        'balance_after' => $newStock,
+                        'reference_id' => $purchase->id,
+                        'reference_type' => Purchase::class,
+                        'created_by' => Auth::id(),
+                    ]);
+                }
+
+                $purchase->update([
+                    'status' => Purchase::STATUS_VOIDED,
+                    'voided_at' => now(),
+                    'voided_by' => Auth::id(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            $this->dispatch('error', $e->getMessage());
+            return;
+        }
+
+        $this->dispatch('voided');
         $this->dispatch('refreshDatatable');
     }
 }

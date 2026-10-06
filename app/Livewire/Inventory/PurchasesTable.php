@@ -46,11 +46,11 @@ class PurchasesTable extends DataTableComponent
 
             Column::make("Estado", "status")
                 ->sortable()
-                ->format(fn($value) =>
-                    $value === 'confirmed'
-                        ? '<span class="badge badge-success">Confirmada</span>'
-                        : '<span class="badge badge-warning">Borrador</span>'
-                )->html(),
+                ->format(fn($value) => match ($value) {
+                    'confirmed' => '<span class="badge badge-success">Confirmada</span>',
+                    'voided' => '<span class="badge badge-secondary">Anulada</span>',
+                    default => '<span class="badge badge-warning">Borrador</span>',
+                })->html(),
 
             Column::make("Acciones", "id")
                 ->format(fn($value, $row) =>

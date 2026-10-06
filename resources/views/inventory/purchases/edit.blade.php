@@ -8,6 +8,8 @@
                     {{ $readOnly ? 'Detalle de Compra' : 'Editar Compra' }}
                     @if($status === 'confirmed')
                         <span class="badge badge-success ml-2">Confirmada</span>
+                    @elseif($status === 'voided')
+                        <span class="badge badge-secondary ml-2">Anulada</span>
                     @elseif($status)
                         <span class="badge badge-warning ml-2">Borrador</span>
                     @endif
@@ -19,6 +21,15 @@
 
             <form wire:submit.prevent="update">
                 <div class="modal-body">
+
+                    @if($status === 'voided')
+                        <div class="alert alert-secondary">
+                            <strong>Esta compra fue anulada</strong>
+                            @if($voidedAt) el {{ $voidedAt }} @endif
+                            @if($voidedByName) por {{ $voidedByName }} @endif
+                            — el inventario que había entrado fue revertido.
+                        </div>
+                    @endif
 
                     <div class="row">
                         <div class="col-md-4">

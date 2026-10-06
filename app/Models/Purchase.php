@@ -12,6 +12,7 @@ class Purchase extends Model
 
     const STATUS_DRAFT = 'draft';
     const STATUS_CONFIRMED = 'confirmed';
+    const STATUS_VOIDED = 'voided';
 
     protected $fillable = [
         'supplier_id',
@@ -23,12 +24,16 @@ class Purchase extends Model
         'confirmed_at',
         'confirmed_by',
         'created_by',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
 
     protected $casts = [
         'purchase_date' => 'date',
         'total' => 'float',
         'confirmed_at' => 'datetime',
+        'voided_at' => 'datetime',
     ];
 
     /*
@@ -55,6 +60,16 @@ class Purchase extends Model
     public function createdBy()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function voidedBy()
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->status === self::STATUS_VOIDED;
     }
 
     /*

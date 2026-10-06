@@ -40,4 +40,16 @@
             </button>
         @endcan
     @endif
+
+    @if($purchase->status === 'confirmed')
+        @can('purchases.void')
+            <button wire:click="$dispatch('confirmVoidPurchase', { id: {{ $purchase->id }} })"
+                class="btn btn-cef btn-cef-delete"
+                title="Anular"
+                data-toggle="tooltip"
+            >
+                <i class="fas fa-ban"></i>
+            </button>
+        @endcan
+    @endif
 </div>

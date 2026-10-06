@@ -8,6 +8,7 @@ class InventoryMovement extends Model
 {
     const TYPE_PURCHASE_IN = 'purchase_in';
     const TYPE_PURCHASE_RETURN_OUT = 'purchase_return_out';
+    const TYPE_PURCHASE_VOID_OUT = 'purchase_void_out';
     const TYPE_WASTE_OUT = 'waste_out';
     const TYPE_EMPLOYEE_CONSUMPTION_OUT = 'employee_consumption_out';
     const TYPE_ADJUSTMENT = 'adjustment';
@@ -25,6 +26,7 @@ class InventoryMovement extends Model
     public static array $types = [
         self::TYPE_PURCHASE_IN => 'Entrada por compra',
         self::TYPE_PURCHASE_RETURN_OUT => 'Devolución a proveedor',
+        self::TYPE_PURCHASE_VOID_OUT => 'Anulación de compra',
         self::TYPE_WASTE_OUT => 'Merma',
         self::TYPE_EMPLOYEE_CONSUMPTION_OUT => 'Mercado de empleados',
         self::TYPE_ADJUSTMENT => 'Ajuste',
