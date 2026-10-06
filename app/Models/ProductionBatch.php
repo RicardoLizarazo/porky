@@ -6,6 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 
 class ProductionBatch extends Model
 {
+    const STATUS_CONFIRMED = 'confirmed';
+    const STATUS_VOIDED = 'voided';
+
     protected $fillable = [
         'output_inventory_item_id',
         'quantity_produced',
@@ -14,6 +17,10 @@ class ProductionBatch extends Model
         'batch_date',
         'notes',
         'created_by',
+        'status',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
 
     protected $casts = [
@@ -21,6 +28,7 @@ class ProductionBatch extends Model
         'total_cost' => 'float',
         'unit_cost' => 'float',
         'batch_date' => 'date',
+        'voided_at' => 'datetime',
     ];
 
     public function outputItem()
@@ -36,5 +44,15 @@ class ProductionBatch extends Model
     public function createdBy()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function voidedBy()
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
+
+    public function isVoided(): bool
+    {
+        return $this->status === self::STATUS_VOIDED;
     }
 }

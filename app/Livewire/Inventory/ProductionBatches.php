@@ -27,6 +27,8 @@ class ProductionBatches extends Component
 
     public $outputItems = [];
 
+    public $viewingId;
+
     public function mount()
     {
         if (!Auth::user()?->can('production_batches.view')) {
@@ -51,6 +53,9 @@ class ProductionBatches extends Component
             'outputItem' => $this->outputItem(),
             'preview' => $preview,
             'totalCost' => collect($preview)->sum('subtotal'),
+            'viewing' => $this->viewingId
+                ? ProductionBatch::with(['outputItem.baseUnit', 'ingredients.ingredientItem.baseUnit', 'createdBy', 'voidedBy'])->find($this->viewingId)
+                : null,
         ]);
     }
 
@@ -105,6 +110,13 @@ class ProductionBatches extends Component
     {
         $this->resetInput();
         $this->dispatch('open-create-modal');
+    }
+
+    #[On('view')]
+    public function view($id)
+    {
+        $this->viewingId = $id;
+        $this->dispatch('open-view-modal');
     }
 
     public function store()
@@ -176,6 +188,104 @@ class ProductionBatches extends Component
         });
 
         $this->dispatch('store');
+        $this->dispatch('refreshDatatable');
+    }
+
+    /**
+     * Anula una tanda ya registrada: restituye el stock de cada insumo
+     * consumido (eso nunca tocó el costo promedio, así que basta con
+     * devolverlo) y, si nada más tocó el producto de salida desde entonces,
+     * también deshace exactamente el efecto que tuvo sobre SU costo
+     * promedio ponderado — igual que la anulación de compras, porque
+     * producir una tanda mezcla el costo nuevo con el que ya había.
+     * El registro original nunca se edita ni se borra.
+     */
+    public function anular($id)
+    {
+        if (!Auth::user()?->can('production_batches.delete')) {
+            abort(403, 'No tienes permiso para anular tandas de producción.');
+        }
+
+        $batch = ProductionBatch::with('ingredients')->findOrFail($id);
+
+        if ($batch->status === ProductionBatch::STATUS_VOIDED) {
+            $this->dispatch('error', 'Esta tanda ya fue anulada.');
+            return;
+        }
+
+        try {
+            DB::transaction(function () use ($batch) {
+                $outputItem = InventoryItem::whereKey($batch->output_inventory_item_id)->lockForUpdate()->first();
+
+                if ($outputItem->stock < $batch->quantity_produced) {
+                    throw new \RuntimeException(
+                        "No se puede anular: \"{$outputItem->name}\" ya tiene menos stock disponible ({$outputItem->stock}) que lo que produjo esta tanda ({$batch->quantity_produced}) — probablemente ya se vendió, se usó en una receta o se transformó."
+                    );
+                }
+
+                $lastMovement = InventoryMovement::where('inventory_item_id', $outputItem->id)
+                    ->orderByDesc('id')
+                    ->first();
+
+                $isLastMovementThisBatch = $lastMovement
+                    && $lastMovement->reference_type === ProductionBatch::class
+                    && $lastMovement->reference_id === $batch->id
+                    && $lastMovement->type === InventoryMovement::TYPE_PRODUCTION_IN;
+
+                if (!$isLastMovementThisBatch) {
+                    throw new \RuntimeException(
+                        "No se puede anular: \"{$outputItem->name}\" ya tuvo otro movimiento de inventario después de esta tanda (otra tanda, venta, ajuste, etc.) — el costo promedio ya cambió y no se puede recalcular con precisión. Corrígelo manualmente con un ajuste de inventario."
+                    );
+                }
+
+                $newOutputStock = $outputItem->stock - $batch->quantity_produced;
+                $newAverage = $newOutputStock > 0
+                    ? (($outputItem->stock * $outputItem->average_cost) - ($batch->quantity_produced * $batch->unit_cost)) / $newOutputStock
+                    : 0;
+
+                $outputItem->update(['stock' => $newOutputStock, 'average_cost' => $newAverage]);
+
+                InventoryMovement::create([
+                    'inventory_item_id' => $outputItem->id,
+                    'type' => InventoryMovement::TYPE_PRODUCTION_REVERSAL_OUT,
+                    'quantity' => -$batch->quantity_produced,
+                    'unit_cost' => $batch->unit_cost,
+                    'balance_after' => $newOutputStock,
+                    'reference_id' => $batch->id,
+                    'reference_type' => ProductionBatch::class,
+                    'created_by' => Auth::id(),
+                ]);
+
+                foreach ($batch->ingredients as $ingredientLine) {
+                    $ingredient = InventoryItem::whereKey($ingredientLine->ingredient_inventory_item_id)->lockForUpdate()->first();
+
+                    $newStock = $ingredient->stock + $ingredientLine->quantity_consumed;
+                    $ingredient->update(['stock' => $newStock]);
+
+                    InventoryMovement::create([
+                        'inventory_item_id' => $ingredient->id,
+                        'type' => InventoryMovement::TYPE_PRODUCTION_REVERSAL_IN,
+                        'quantity' => $ingredientLine->quantity_consumed,
+                        'unit_cost' => $ingredientLine->unit_cost,
+                        'balance_after' => $newStock,
+                        'reference_id' => $batch->id,
+                        'reference_type' => ProductionBatch::class,
+                        'created_by' => Auth::id(),
+                    ]);
+                }
+
+                $batch->update([
+                    'status' => ProductionBatch::STATUS_VOIDED,
+                    'voided_at' => now(),
+                    'voided_by' => Auth::id(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            $this->dispatch('error', $e->getMessage());
+            return;
+        }
+
+        $this->dispatch('voided');
         $this->dispatch('refreshDatatable');
     }
 }

@@ -20,6 +20,8 @@ class InventoryMovement extends Model
     const TYPE_TRANSFORMATION_REVERSAL_IN = 'transformation_reversal_in';
     const TYPE_PRODUCTION_OUT = 'production_out';
     const TYPE_PRODUCTION_IN = 'production_in';
+    const TYPE_PRODUCTION_REVERSAL_OUT = 'production_reversal_out';
+    const TYPE_PRODUCTION_REVERSAL_IN = 'production_reversal_in';
     const TYPE_CONSUMPTION_OUT = 'consumption_out';
     const TYPE_COUNT_ADJUSTMENT = 'count_adjustment';
 
@@ -38,6 +40,8 @@ class InventoryMovement extends Model
         self::TYPE_TRANSFORMATION_REVERSAL_IN => 'Anulación de desposte/merma (entrada)',
         self::TYPE_PRODUCTION_OUT => 'Consumo por producción',
         self::TYPE_PRODUCTION_IN => 'Entrada por producción (tanda)',
+        self::TYPE_PRODUCTION_REVERSAL_OUT => 'Anulación de tanda (salida)',
+        self::TYPE_PRODUCTION_REVERSAL_IN => 'Anulación de tanda (entrada)',
         self::TYPE_CONSUMPTION_OUT => 'Consumo',
         self::TYPE_COUNT_ADJUSTMENT => 'Ajuste por conteo físico',
     ];

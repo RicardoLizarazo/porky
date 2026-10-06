@@ -47,6 +47,17 @@ class ProductionBatchesTable extends DataTableComponent
 
             Column::make("Registrado por")
                 ->label(fn($row) => e($row->createdBy->name ?? '-')),
+
+            Column::make("Estado")
+                ->label(fn($row) => $row->status === 'voided'
+                    ? '<span class="badge badge-secondary">Anulada</span>'
+                    : '<span class="badge badge-success">Confirmada</span>')
+                ->html(),
+
+            Column::make("Acciones", "id")
+                ->format(fn($value, $row) =>
+                    view('inventory.production-batches._actions', ['batch' => $row])
+                )->html(),
         ];
     }
 

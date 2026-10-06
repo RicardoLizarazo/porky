@@ -58,7 +58,12 @@
             $select.select2('destroy');
         }
 
-        const isReadOnly = $outer.data('readonly') == 1;
+        // .attr() (no .data()) a propósito: .data() cachea el valor en
+        // memoria la primera vez que se lee ese elemento y ya no se refresca
+        // aunque Livewire actualice el atributo en el DOM en cada apertura
+        // del modal — eso es lo que dejaba "pegado" el proveedor de la
+        // primera compra que se vio.
+        const isReadOnly = $outer.attr('data-readonly') == 1;
         $select.prop('disabled', isReadOnly);
 
         $select.select2({
@@ -69,7 +74,7 @@
             dropdownParent: $(modalSelector),
         });
 
-        const currentId = $outer.data('supplier-id');
+        const currentId = $outer.attr('data-supplier-id');
         $select.val(currentId ? String(currentId) : null).trigger('change.select2');
 
         // Envía la selección a Livewire a mano — mismo patrón que el
