@@ -21,8 +21,9 @@ class Mermas extends Component
     #[Validate('required|exists:inventory_items,id')]
     public $output_inventory_item_id;
 
-    #[Validate('required|numeric|min:0.0001')]
-    public $output_quantity;
+    /** % de lo procesado que queda aprovechable — más fácil de calcular a ojo que un peso exacto */
+    #[Validate('required|numeric|min:0.01|max:100')]
+    public $output_percent;
 
     #[Validate('required|in:limpieza,danado,vencido,otro')]
     public $reason = 'limpieza';
@@ -52,15 +53,17 @@ class Mermas extends Component
     public function render()
     {
         $sourceItem = $this->sourceItem();
+        $outputQuantity = $this->computedOutputQuantity();
 
-        $wasteQuantity = max(0, (float) $this->source_quantity - (float) $this->output_quantity);
+        $wasteQuantity = max(0, (float) $this->source_quantity - $outputQuantity);
 
-        $recoveredCost = ($sourceItem && $this->output_quantity > 0)
-            ? ((float) $this->source_quantity * $sourceItem->average_cost) / (float) $this->output_quantity
+        $recoveredCost = ($sourceItem && $outputQuantity > 0)
+            ? ((float) $this->source_quantity * $sourceItem->average_cost) / $outputQuantity
             : 0;
 
         return view('inventory.mermas.index', [
             'sourceItem' => $sourceItem,
+            'outputQuantity' => $outputQuantity,
             'wasteQuantity' => $wasteQuantity,
             'recoveredCost' => $recoveredCost,
             'viewing' => $this->viewingId
@@ -78,11 +81,20 @@ class Mermas extends Component
         return collect($this->items)->firstWhere('id', (int) $this->source_inventory_item_id);
     }
 
+    public function computedOutputQuantity(): float
+    {
+        if (!$this->source_quantity || !$this->output_percent) {
+            return 0;
+        }
+
+        return (float) $this->source_quantity * (float) $this->output_percent / 100;
+    }
+
     public function resetInput()
     {
         $this->reset([
             'source_inventory_item_id', 'source_quantity', 'output_inventory_item_id',
-            'output_quantity', 'notes',
+            'output_percent', 'notes',
         ]);
 
         $this->reason = 'limpieza';
@@ -116,10 +128,7 @@ class Mermas extends Component
     {
         $this->validate();
 
-        if ((float) $this->output_quantity > (float) $this->source_quantity) {
-            $this->addError('output_quantity', 'La cantidad aprovechable no puede ser mayor a la procesada.');
-            return;
-        }
+        $outputQuantity = $this->computedOutputQuantity();
 
         $service = new InventoryTransformationService();
 
@@ -135,7 +144,7 @@ class Mermas extends Component
             'outputs' => [
                 [
                     'output_inventory_item_id' => $this->output_inventory_item_id,
-                    'quantity' => $this->output_quantity,
+                    'quantity' => $outputQuantity,
                     'assigned_value' => 1,
                 ],
             ],

@@ -54,6 +54,9 @@
                         <div class="col-md-3">
                             <label class="font-weight-bold d-block">Cantidad aprovechable</label>
                             {{ number_format($detail->quantity ?? 0, 2) }} {{ $detail->outputItem->baseUnit->abbreviation ?? '' }}
+                            @if($viewing->source_quantity > 0)
+                                <small class="text-muted d-block">({{ number_format((($detail->quantity ?? 0) / $viewing->source_quantity) * 100, 1) }}% aprovechable)</small>
+                            @endif
                         </div>
                         <div class="col-md-3">
                             <label class="font-weight-bold d-block">Fecha</label>

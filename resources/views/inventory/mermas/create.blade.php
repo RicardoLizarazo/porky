@@ -29,11 +29,20 @@
                                 <option value="">Seleccione...</option>
                                 @foreach($items as $item)
                                     <option value="{{ $item->id }}">
-                                        {{ $item->name }} (costo actual: ${{ number_format($item->average_cost, 2) }}/{{ $item->baseUnit->abbreviation ?? '' }})
+                                        {{ $item->name }} (stock: {{ number_format($item->stock, 2) }} {{ $item->baseUnit->abbreviation ?? '' }} — costo actual: ${{ number_format($item->average_cost, 2) }}/{{ $item->baseUnit->abbreviation ?? '' }})
                                     </option>
                                 @endforeach
                             </select>
                             @error('source_inventory_item_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+
+                            @if($sourceItem)
+                                <small class="d-block mt-1">
+                                    <strong>Stock disponible:</strong> {{ number_format($sourceItem->stock, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
+                                    @if($source_quantity && (float) $source_quantity > (float) $sourceItem->stock)
+                                        <span class="text-danger">⚠ estás procesando más de lo que hay en stock</span>
+                                    @endif
+                                </small>
+                            @endif
                         </div>
 
                         <div class="col-md-6">
@@ -60,18 +69,28 @@
                         </div>
 
                         <div class="col-md-6">
-                            <label class="font-weight-bold">Cantidad aprovechable</label>
-                            <input type="number" step="0.0001" min="0"
-                                   class="form-control @error('output_quantity') is-invalid @enderror"
-                                   wire:model.live.debounce.400ms="output_quantity">
-                            @error('output_quantity') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            <label class="font-weight-bold">% aprovechable</label>
+                            <div class="input-group">
+                                <input type="number" step="0.01" min="0.01" max="100"
+                                       class="form-control @error('output_percent') is-invalid @enderror"
+                                       placeholder="Ej: 80"
+                                       wire:model.live.debounce.400ms="output_percent">
+                                <div class="input-group-append">
+                                    <span class="input-group-text">%</span>
+                                </div>
+                                @error('output_percent') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            </div>
+                            <small class="text-muted">Qué porcentaje de lo procesado quedó aprovechable (no hace falta pesarlo exacto).</small>
                         </div>
                     </div>
 
-                    @if($sourceItem && $source_quantity && $output_quantity)
+                    @if($sourceItem && $source_quantity && $output_percent)
                         <div class="alert alert-info mt-3">
-                            <strong>Merma:</strong> {{ number_format($wasteQuantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
+                            <strong>Equivale a:</strong> {{ number_format($outputQuantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }} aprovechables
+                            de {{ number_format($source_quantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }} procesados
                             &nbsp;|&nbsp;
+                            <strong>Merma:</strong> {{ number_format(100 - $output_percent, 2) }}% ({{ number_format($wasteQuantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }})
+                            <br>
                             <strong>Costo recuperado:</strong> ${{ number_format($recoveredCost, 2) }} por unidad
                             <span class="text-muted">(antes ${{ number_format($sourceItem->average_cost, 2) }})</span>
                         </div>
