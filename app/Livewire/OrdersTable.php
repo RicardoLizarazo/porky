@@ -2,10 +2,12 @@
 
 namespace App\Livewire;
 
+use App\Models\DiningTable;
 use App\Models\Order;
 use App\Models\StatusOrder;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use Rappasoft\LaravelLivewireTables\DataTableComponent;
 use Rappasoft\LaravelLivewireTables\Views\Column;
 use Rappasoft\LaravelLivewireTables\Views\Filters\SelectFilter;
@@ -149,27 +151,39 @@ class OrdersTable extends DataTableComponent
 
     public function filters(): array
     {
+        $origin = $this->filterComponents['origin'] ?? 'web';
+
+        $domiciliario = SelectFilter::make('Domiciliario')
+            ->options(['' => 'Todos'] + $this->usersWithOrders('delivery_user_id'))
+            ->filter(fn($builder, $value) => $value ? $builder->where('orders.delivery_user_id', $value) : null);
+
+        $mesa = SelectFilter::make('Mesa')
+            ->options(['' => 'Todos'] + $this->tableOptions())
+            ->filter(fn($builder, $value) => $value ? $builder->where('orders.table_id', $value) : null);
+
+        // El mesero es el usuario que abrió la mesa (orders.user_id), igual que en WaiterSalesExport
+        $mesero = SelectFilter::make('Mesero')
+            ->options(['' => 'Todos'] + $this->usersWithOrders('user_id', onlyTables: true))
+            ->filter(fn($builder, $value) => $value ? $builder->where('orders.user_id', $value) : null);
+
+        // Domicilios solo filtran por domiciliario; mesas por mesa y mesero
+        if ($origin === 'mesa') {
+            $domiciliario->hiddenFromAll();
+        }
+
+        if ($origin === 'web') {
+            $mesa->hiddenFromAll();
+            $mesero->hiddenFromAll();
+        }
+
         return [
 
-            SelectFilter::make('Estado')
-                ->options(['' => 'Todos'] + StatusOrder::pluck('name', 'id')->toArray())
-                ->filter(fn($builder, $value) => $value ? $builder->where('status_id', $value) : null),
-
-            SelectFilter::make('Domiciliario')
-                ->options(['' => 'Todos'] + User::pluck('name', 'id')->toArray())
-                ->filter(fn($builder, $value) => $value ? $builder->where('delivery_user_id', $value) : null),
-
-            DateFilter::make('Desde')
-                ->filter(fn($builder, $value) => $value ? $builder->whereDate('ordered_at', '>=', $value) : null),
-
-            DateFilter::make('Hasta')
-                ->filter(fn($builder, $value) => $value ? $builder->whereDate('ordered_at', '<=', $value) : null),
-                
+            // La opción "Todos" no puede ser '' porque rappasoft la trata como vacía y vuelve al default
             SelectFilter::make('Origen', 'origin')
                 ->options([
-                    ''     => 'Todos',
-                    'web'  => 'Web / Domicilio',
-                    'mesa' => 'Mesas',
+                    'todos' => 'Todos',
+                    'web'   => 'Web / Domicilio',
+                    'mesa'  => 'Mesas',
                 ])
                 ->setFilterDefaultValue('web')
                 ->filter(function (Builder $builder, string $value) {
@@ -179,7 +193,70 @@ class OrdersTable extends DataTableComponent
                         default => null,
                     };
                 }),
+
+            SelectFilter::make('Estado')
+                ->options(['' => 'Todos'] + StatusOrder::pluck('name', 'id')->toArray())
+                ->filter(fn($builder, $value) => $value ? $builder->where('orders.status_id', $value) : null),
+
+            $domiciliario,
+            $mesa,
+            $mesero,
+
+            // Los pedidos de mesa no guardan ordered_at, se usa created_at como respaldo
+            DateFilter::make('Desde')
+                ->filter(fn($builder, $value) => $value ? $builder->whereRaw('DATE(COALESCE(orders.ordered_at, orders.created_at)) >= ?', [$value]) : null),
+
+            DateFilter::make('Hasta')
+                ->filter(fn($builder, $value) => $value ? $builder->whereRaw('DATE(COALESCE(orders.ordered_at, orders.created_at)) <= ?', [$value]) : null),
         ];
     }
-    
+
+    /**
+     * Hook de rappasoft: al cambiar el origen se limpian los filtros que
+     * no aplican y se reconstruye la lista para mostrar/ocultar los que sí.
+     */
+    public function filterUpdated(string $filter, $value): void
+    {
+        if ($filter !== 'origin') {
+            return;
+        }
+
+        if ($value === 'mesa') {
+            $this->resetFilter('domiciliario');
+        }
+
+        if ($value === 'web') {
+            $this->resetFilter('mesa');
+            $this->resetFilter('mesero');
+        }
+
+        $this->filterCollection = null;
+    }
+
+    // Solo usuarios que tienen pedidos asociados en la columna indicada
+    protected function usersWithOrders(string $column, bool $onlyTables = false): array
+    {
+        $ids = DB::table('orders')
+            ->whereNotNull($column)
+            ->when($onlyTables, fn($q) => $q->whereNotNull('table_id'))
+            ->distinct()
+            ->select($column);
+
+        return User::whereIn('id', $ids)
+            ->orderBy('name')
+            ->pluck('name', 'id')
+            ->toArray();
+    }
+
+    // Mesas agrupadas por piso
+    protected function tableOptions(): array
+    {
+        return DiningTable::with('floor')
+            ->orderBy('floor_id')
+            ->orderBy('name')
+            ->get()
+            ->groupBy(fn($table) => $table->floor?->name ?? 'Sin piso')
+            ->map(fn($tables) => $tables->pluck('name', 'id')->toArray())
+            ->toArray();
+    }
 }
