@@ -23,11 +23,20 @@
                                 <option value="">Seleccione...</option>
                                 @foreach($items as $item)
                                     <option value="{{ $item->id }}">
-                                        {{ $item->name }} (costo actual: ${{ number_format($item->average_cost, 2) }}/{{ $item->baseUnit->abbreviation ?? '' }})
+                                        {{ $item->name }} (stock: {{ number_format($item->stock, 2) }} {{ $item->baseUnit->abbreviation ?? '' }} — costo actual: ${{ number_format($item->average_cost, 2) }}/{{ $item->baseUnit->abbreviation ?? '' }})
                                     </option>
                                 @endforeach
                             </select>
                             @error('source_inventory_item_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+
+                            @if($sourceItem)
+                                <small class="d-block mt-1">
+                                    <strong>Stock disponible:</strong> {{ number_format($sourceItem->stock, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
+                                    @if($source_quantity && (float) $source_quantity > (float) $sourceItem->stock)
+                                        <span class="text-danger">⚠ estás despostando más de lo que hay en stock — revisa si no venía arrastrando saldo negativo de antes</span>
+                                    @endif
+                                </small>
+                            @endif
                         </div>
 
                         <div class="col-md-3">

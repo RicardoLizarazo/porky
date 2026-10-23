@@ -3,9 +3,12 @@
 namespace App\Livewire\Inventory;
 
 use App\Models\Purchase;
+use App\Models\Supplier;
 use Illuminate\Database\Eloquent\Builder;
 use Rappasoft\LaravelLivewireTables\DataTableComponent;
 use Rappasoft\LaravelLivewireTables\Views\Column;
+use Rappasoft\LaravelLivewireTables\Views\Filters\DateFilter;
+use Rappasoft\LaravelLivewireTables\Views\Filters\SelectFilter;
 
 class PurchasesTable extends DataTableComponent
 {
@@ -56,6 +59,21 @@ class PurchasesTable extends DataTableComponent
                 ->format(fn($value, $row) =>
                     view('inventory.purchases.actions', ['purchase' => $row])
                 )->html(),
+        ];
+    }
+
+    public function filters(): array
+    {
+        return [
+            SelectFilter::make('Proveedor', 'supplier_id')
+                ->options(['' => 'Todos'] + Supplier::orderBy('name')->pluck('name', 'id')->toArray())
+                ->filter(fn($builder, $value) => $value ? $builder->where('supplier_id', $value) : null),
+
+            DateFilter::make('Desde')
+                ->filter(fn($builder, $value) => $value ? $builder->whereDate('purchase_date', '>=', $value) : null),
+
+            DateFilter::make('Hasta')
+                ->filter(fn($builder, $value) => $value ? $builder->whereDate('purchase_date', '<=', $value) : null),
         ];
     }
 
