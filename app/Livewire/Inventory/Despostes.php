@@ -7,17 +7,23 @@ use App\Models\InventoryItem;
 use App\Models\InventoryTransformation;
 use App\Models\Purchase;
 use App\Services\Inventory\InventoryTransformationService;
+use App\Livewire\Inventory\Concerns\HasUnitOptions;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\On;
 
 class Despostes extends Component
 {
+    use HasUnitOptions;
+
     #[Validate('required|exists:inventory_items,id')]
     public $source_inventory_item_id;
 
     #[Validate('required|numeric|min:0.0001')]
     public $source_quantity;
+
+    #[Validate('required|exists:units,id')]
+    public $source_unit_id;
 
     public $purchase_id;
 
@@ -40,23 +46,22 @@ class Despostes extends Component
             abort(403, 'No tienes permiso para acceder a esta sección.');
         }
 
-        $this->items = InventoryItem::active()->with('baseUnit')->orderBy('name')->get();
+        $this->items = InventoryItem::active()->with(['baseUnit', 'itemUnits.unit'])->orderBy('name')->get();
         $this->event_date = now()->format('Y-m-d');
     }
 
     public function render()
     {
         $sourceItem = $this->sourceItem();
+        $sourceQuantityBase = $this->sourceQuantityBase();
 
-        $totalCost = $sourceItem ? (float) $this->source_quantity * (float) $sourceItem->average_cost : 0;
+        $totalCost = $sourceItem ? $sourceQuantityBase * (float) $sourceItem->average_cost : 0;
 
-        $weightTotal = collect($this->outputs)->sum(
-            fn ($o) => (float) ($o['quantity'] ?: 0) * (float) ($o['assigned_value'] ?: 0)
-        );
+        $weightTotal = collect($this->outputs)->map(
+            fn ($o, $i) => $this->outputQuantityBase($i) * (float) ($o['assigned_value'] ?: 0)
+        )->sum();
 
-        $assignedValueTotal = collect($this->outputs)->sum(
-            fn ($o) => (float) ($o['quantity'] ?: 0) * (float) ($o['assigned_value'] ?: 0)
-        );
+        $assignedValueTotal = $weightTotal;
 
         return view('inventory.despostes.index', [
             'sourceItem' => $sourceItem,
@@ -79,32 +84,48 @@ class Despostes extends Component
         return collect($this->items)->firstWhere('id', (int) $this->source_inventory_item_id);
     }
 
+    private function sourceQuantityBase(): float
+    {
+        return $this->toBaseQuantity($this->source_inventory_item_id, $this->items, $this->source_unit_id, $this->source_quantity);
+    }
+
+    private function outputQuantityBase($index): float
+    {
+        if (!isset($this->outputs[$index])) {
+            return 0;
+        }
+
+        $row = $this->outputs[$index];
+
+        return $this->toBaseQuantity($row['output_inventory_item_id'] ?? null, $this->items, $row['unit_id'] ?? null, $row['quantity'] ?? null);
+    }
+
     public function outputCost($index)
     {
         $sourceItem = $this->sourceItem();
 
-        if (!$sourceItem || empty($this->outputs[$index]['quantity']) || empty($this->outputs[$index]['assigned_value'])) {
+        if (!$sourceItem || $this->outputQuantityBase($index) <= 0 || empty($this->outputs[$index]['assigned_value'])) {
             return 0;
         }
 
-        $totalCost = (float) $this->source_quantity * (float) $sourceItem->average_cost;
+        $totalCost = $this->sourceQuantityBase() * (float) $sourceItem->average_cost;
 
-        $weightTotal = collect($this->outputs)->sum(
-            fn ($o) => (float) ($o['quantity'] ?: 0) * (float) ($o['assigned_value'] ?: 0)
-        );
+        $weightTotal = collect($this->outputs)->map(
+            fn ($o, $i) => $this->outputQuantityBase($i) * (float) ($o['assigned_value'] ?: 0)
+        )->sum();
 
         if ($weightTotal <= 0) {
             return 0;
         }
 
-        $weight = (float) $this->outputs[$index]['quantity'] * (float) $this->outputs[$index]['assigned_value'];
+        $weight = $this->outputQuantityBase($index) * (float) $this->outputs[$index]['assigned_value'];
 
         return $totalCost * ($weight / $weightTotal);
     }
 
     public function resetInput()
     {
-        $this->reset(['source_inventory_item_id', 'source_quantity', 'purchase_id', 'notes', 'outputs', 'purchaseOptions']);
+        $this->reset(['source_inventory_item_id', 'source_quantity', 'source_unit_id', 'purchase_id', 'notes', 'outputs', 'purchaseOptions']);
         $this->event_date = now()->format('Y-m-d');
         $this->resetValidation();
     }
@@ -127,6 +148,7 @@ class Despostes extends Component
     public function updatedSourceInventoryItemId($value)
     {
         $this->purchase_id = null;
+        $this->source_unit_id = null;
 
         // Compras confirmadas que incluyan este producto como línea, para poder
         // referenciar de qué proveedor viene el lote que se está despostando.
@@ -141,7 +163,7 @@ class Despostes extends Component
 
     public function addOutput()
     {
-        $this->outputs[] = ['output_inventory_item_id' => '', 'quantity' => '', 'assigned_value' => ''];
+        $this->outputs[] = ['output_inventory_item_id' => '', 'unit_id' => '', 'quantity' => '', 'assigned_value' => ''];
     }
 
     public function removeOutput($index)
@@ -155,25 +177,33 @@ class Despostes extends Component
         $this->validate([
             'source_inventory_item_id' => 'required|exists:inventory_items,id',
             'source_quantity' => 'required|numeric|min:0.0001',
+            'source_unit_id' => 'required|exists:units,id',
             'event_date' => 'required|date',
             'outputs' => 'required|array|min:1',
             'outputs.*.output_inventory_item_id' => 'required|exists:inventory_items,id',
+            'outputs.*.unit_id' => 'required|exists:units,id',
             'outputs.*.quantity' => 'required|numeric|min:0.0001',
             'outputs.*.assigned_value' => 'required|numeric|min:0',
         ]);
 
         $service = new InventoryTransformationService();
 
+        $outputsInBase = collect($this->outputs)->map(fn ($o, $i) => [
+            'output_inventory_item_id' => $o['output_inventory_item_id'],
+            'quantity' => $this->outputQuantityBase($i),
+            'assigned_value' => $o['assigned_value'],
+        ])->toArray();
+
         $service->create([
             'type' => InventoryTransformation::TYPE_DESPOSTE,
             'source_inventory_item_id' => $this->source_inventory_item_id,
-            'source_quantity' => $this->source_quantity,
+            'source_quantity' => $this->sourceQuantityBase(),
             'purchase_id' => $this->purchase_id ?: null,
             'reason' => null,
             'event_date' => $this->event_date,
             'notes' => $this->notes,
             'created_by' => Auth::id(),
-            'outputs' => $this->outputs,
+            'outputs' => $outputsInBase,
         ]);
 
         $this->dispatch('store');

@@ -22,6 +22,8 @@
                     <th style="width:120px;">Subtotal</th>
                     @if(!$readOnly)
                         <th style="width:40px;"></th>
+                    @elseif($status === 'confirmed')
+                        <th style="width:60px;"></th>
                     @endif
                 </tr>
             </thead>
@@ -34,6 +36,7 @@
                             $row['quantity'] ?? null,
                             $row['unit_cost'] ?? null
                         );
+                        $baseQtyForMerma = $equivalence['quantity'] ?? ($row['quantity'] ?: 0);
                     @endphp
                     <tr wire:key="detail-{{ $purchase_id }}-{{ $supplier_id }}-{{ $index }}">
                         <td>
@@ -84,6 +87,17 @@
                                 <button type="button" class="btn btn-sm btn-outline-danger" wire:click="removeDetail({{ $index }})">
                                     <i class="fas fa-trash"></i>
                                 </button>
+                            </td>
+                        @elseif($status === 'confirmed')
+                            <td>
+                                @if($row['inventory_item_id'])
+                                    <a href="{{ route('mermas') }}?source_inventory_item_id={{ $row['inventory_item_id'] }}&source_quantity={{ $baseQtyForMerma }}"
+                                       class="btn btn-sm btn-outline-warning"
+                                       title="Registrar merma de este producto"
+                                       data-toggle="tooltip">
+                                        <i class="fas fa-recycle"></i>
+                                    </a>
+                                @endif
                             </td>
                         @endif
                     </tr>

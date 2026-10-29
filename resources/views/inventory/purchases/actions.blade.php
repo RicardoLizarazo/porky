@@ -9,6 +9,16 @@
         </button>
     @endcan
 
+    @can('purchases.create')
+        <button @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('duplicate', { id: {{ $purchase->id }} })"
+            class="btn btn-cef btn-cef-create"
+            title="Duplicar (usar como plantilla)"
+            data-toggle="tooltip"
+        >
+            <i class="fas fa-copy"></i>
+        </button>
+    @endcan
+
     @if($purchase->status === 'draft')
         @can('purchases.create')
             <button @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('edit', { id: {{ $purchase->id }} })"

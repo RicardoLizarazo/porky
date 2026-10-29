@@ -159,6 +159,35 @@ class Purchases extends Component
         $this->dispatch('open-create-modal');
     }
 
+    /**
+     * Abre el modal de creación precargado con el proveedor y las líneas de
+     * una compra ya existente (plantilla) — para pedidos que siempre llevan
+     * los mismos productos/cantidades al mismo proveedor (ej. icopores).
+     * No toca la compra original; es sólo un punto de partida para una
+     * compra NUEVA en borrador, que todavía se puede ajustar antes de
+     * guardar. El número de factura siempre queda en blanco a propósito.
+     */
+    #[On('duplicate')]
+    public function duplicate($id)
+    {
+        $source = Purchase::with('details')->findOrFail($id);
+
+        $this->resetInput();
+
+        $this->supplier_id = $source->supplier_id;
+        $this->notes = $source->notes;
+        $this->loadSupplierItems($source->supplier_id);
+
+        $this->details = $source->details->map(fn ($d) => [
+            'inventory_item_id' => $d->inventory_item_id,
+            'unit_id' => $d->unit_id,
+            'quantity' => $d->quantity,
+            'unit_cost' => $d->unit_cost,
+        ])->toArray();
+
+        $this->dispatch('open-create-modal');
+    }
+
     public function addDetail()
     {
         $this->details[] = [

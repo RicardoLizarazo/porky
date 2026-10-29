@@ -6,17 +6,23 @@ use Livewire\Component;
 use App\Models\InventoryItem;
 use App\Models\InventoryTransformation;
 use App\Services\Inventory\InventoryTransformationService;
+use App\Livewire\Inventory\Concerns\HasUnitOptions;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\On;
 
 class Mermas extends Component
 {
+    use HasUnitOptions;
+
     #[Validate('required|exists:inventory_items,id')]
     public $source_inventory_item_id;
 
     #[Validate('required|numeric|min:0.0001')]
     public $source_quantity;
+
+    #[Validate('required|exists:units,id')]
+    public $source_unit_id;
 
     #[Validate('required|exists:inventory_items,id')]
     public $output_inventory_item_id;
@@ -45,20 +51,49 @@ class Mermas extends Component
             abort(403, 'No tienes permiso para acceder a esta sección.');
         }
 
-        $this->items = InventoryItem::active()->with('baseUnit')->orderBy('name')->get();
+        $this->items = InventoryItem::active()->with(['baseUnit', 'itemUnits.unit'])->orderBy('name')->get();
         $this->reasons = InventoryTransformation::$reasons;
         $this->event_date = now()->format('Y-m-d');
+
+        $this->prefillFromPurchase();
+    }
+
+    /**
+     * Atajo desde "Ver compra": un enlace con ?source_inventory_item_id=&
+     * source_quantity= abre el modal de Merma ya listo para ese producto,
+     * sin tener que buscarlo de nuevo ni volver a digitar la cantidad. La
+     * cantidad que llega por la URL ya viene en la unidad base del
+     * producto (así la calculó la compra), por eso la unidad se fija ahí.
+     */
+    private function prefillFromPurchase(): void
+    {
+        $itemId = request()->query('source_inventory_item_id');
+        $quantity = request()->query('source_quantity');
+
+        $item = $itemId ? $this->items->firstWhere('id', (int) $itemId) : null;
+
+        if (!$item) {
+            return;
+        }
+
+        $this->source_inventory_item_id = (int) $itemId;
+        $this->source_quantity = $quantity !== null ? (float) $quantity : null;
+        $this->source_unit_id = $item->base_unit_id;
+        $this->output_inventory_item_id = (int) $itemId;
+
+        $this->dispatch('open-create-modal');
     }
 
     public function render()
     {
         $sourceItem = $this->sourceItem();
+        $sourceQuantityBase = $this->sourceQuantityBase();
         $outputQuantity = $this->computedOutputQuantity();
 
-        $wasteQuantity = max(0, (float) $this->source_quantity - $outputQuantity);
+        $wasteQuantity = max(0, $sourceQuantityBase - $outputQuantity);
 
         $recoveredCost = ($sourceItem && $outputQuantity > 0)
-            ? ((float) $this->source_quantity * $sourceItem->average_cost) / $outputQuantity
+            ? ($sourceQuantityBase * $sourceItem->average_cost) / $outputQuantity
             : 0;
 
         return view('inventory.mermas.index', [
@@ -81,19 +116,24 @@ class Mermas extends Component
         return collect($this->items)->firstWhere('id', (int) $this->source_inventory_item_id);
     }
 
+    private function sourceQuantityBase(): float
+    {
+        return $this->toBaseQuantity($this->source_inventory_item_id, $this->items, $this->source_unit_id, $this->source_quantity);
+    }
+
     public function computedOutputQuantity(): float
     {
-        if (!$this->source_quantity || !$this->output_percent) {
+        if (!$this->output_percent) {
             return 0;
         }
 
-        return (float) $this->source_quantity * (float) $this->output_percent / 100;
+        return $this->sourceQuantityBase() * (float) $this->output_percent / 100;
     }
 
     public function resetInput()
     {
         $this->reset([
-            'source_inventory_item_id', 'source_quantity', 'output_inventory_item_id',
+            'source_inventory_item_id', 'source_quantity', 'source_unit_id', 'output_inventory_item_id',
             'output_percent', 'notes',
         ]);
 
@@ -118,6 +158,8 @@ class Mermas extends Component
 
     public function updatedSourceInventoryItemId($value)
     {
+        $this->source_unit_id = null;
+
         // por defecto, la salida es "el mismo producto" — el caso más común (callo, yuca sin renombrar, etc.)
         if (!$this->output_inventory_item_id) {
             $this->output_inventory_item_id = $value;
@@ -135,7 +177,7 @@ class Mermas extends Component
         $service->create([
             'type' => InventoryTransformation::TYPE_MERMA,
             'source_inventory_item_id' => $this->source_inventory_item_id,
-            'source_quantity' => $this->source_quantity,
+            'source_quantity' => $this->sourceQuantityBase(),
             'purchase_id' => null,
             'reason' => $this->reason,
             'event_date' => $this->event_date,

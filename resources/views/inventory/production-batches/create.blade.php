@@ -24,16 +24,28 @@
                     @endif
 
                     <div class="row">
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="font-weight-bold">Producto a producir</label>
                             <select class="form-control @error('output_inventory_item_id') is-invalid @enderror"
                                     wire:model.live="output_inventory_item_id">
                                 <option value="">Seleccione...</option>
                                 @foreach($outputItems as $item)
-                                    <option value="{{ $item->id }}">{{ $item->name }}</option>
+                                    <option value="{{ $item->id }}">{{ $item->name }} (stock: {{ number_format($item->stock, 2) }} {{ $item->baseUnit->abbreviation ?? '' }})</option>
                                 @endforeach
                             </select>
                             @error('output_inventory_item_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="font-weight-bold">Unidad</label>
+                            <select class="form-control @error('quantity_produced_unit_id') is-invalid @enderror"
+                                    wire:model.live="quantity_produced_unit_id">
+                                <option value="">Unidad...</option>
+                                @foreach($this->unitOptionsFor($output_inventory_item_id, $outputItems) as $unit)
+                                    <option value="{{ $unit['id'] }}">{{ $unit['label'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('quantity_produced_unit_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
                         </div>
 
                         <div class="col-md-3">
@@ -42,6 +54,11 @@
                                    class="form-control @error('quantity_produced') is-invalid @enderror"
                                    wire:model.live.debounce.400ms="quantity_produced">
                             @error('quantity_produced') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            @if($outputItem && $quantity_produced_unit_id && $quantity_produced)
+                                <small class="text-info d-block">
+                                    ≈ {{ number_format($this->toBaseQuantity($output_inventory_item_id, $outputItems, $quantity_produced_unit_id, $quantity_produced), 2) }} {{ $outputItem->baseUnit->abbreviation ?? '' }}
+                                </small>
+                            @endif
                         </div>
 
                         <div class="col-md-3">
@@ -96,9 +113,12 @@
 
                         <div class="text-right mt-2">
                             <strong>Costo total: ${{ number_format($totalCost, 2) }}</strong>
-                            @if($quantity_produced)
+                            @if($quantity_produced && $quantity_produced_unit_id && $outputItem)
+                                @php($qtyProducedBase = $this->toBaseQuantity($output_inventory_item_id, $outputItems, $quantity_produced_unit_id, $quantity_produced))
                                 <br>
-                                <span class="text-muted">Costo por unidad: ${{ number_format($totalCost / $quantity_produced, 2) }}</span>
+                                <span class="text-muted">
+                                    Costo por {{ $outputItem->baseUnit->abbreviation ?? 'unidad' }}: ${{ $qtyProducedBase > 0 ? number_format($totalCost / $qtyProducedBase, 2) : '0.00' }}
+                                </span>
                             @endif
                         </div>
                     @endif

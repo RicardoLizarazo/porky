@@ -16,7 +16,7 @@
                 <div class="modal-body">
 
                     <div class="row">
-                        <div class="col-md-5">
+                        <div class="col-md-4">
                             <label class="font-weight-bold">Producto que entró completo</label>
                             <select class="form-control @error('source_inventory_item_id') is-invalid @enderror"
                                     wire:model.live="source_inventory_item_id">
@@ -32,11 +32,20 @@
                             @if($sourceItem)
                                 <small class="d-block mt-1">
                                     <strong>Stock disponible:</strong> {{ number_format($sourceItem->stock, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
-                                    @if($source_quantity && (float) $source_quantity > (float) $sourceItem->stock)
-                                        <span class="text-danger">⚠ estás despostando más de lo que hay en stock — revisa si no venía arrastrando saldo negativo de antes</span>
-                                    @endif
                                 </small>
                             @endif
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="font-weight-bold">Unidad</label>
+                            <select class="form-control @error('source_unit_id') is-invalid @enderror"
+                                    wire:model.live="source_unit_id">
+                                <option value="">Unidad...</option>
+                                @foreach($this->unitOptionsFor($source_inventory_item_id, $items) as $unit)
+                                    <option value="{{ $unit['id'] }}">{{ $unit['label'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('source_unit_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
                         </div>
 
                         <div class="col-md-3">
@@ -45,9 +54,17 @@
                                    class="form-control @error('source_quantity') is-invalid @enderror"
                                    wire:model.live.debounce.400ms="source_quantity">
                             @error('source_quantity') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            @if($sourceItem && $source_unit_id && $source_quantity)
+                                <small class="text-info d-block">
+                                    ≈ {{ number_format($this->toBaseQuantity($source_inventory_item_id, $items, $source_unit_id, $source_quantity), 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
+                                    @if((float) $this->toBaseQuantity($source_inventory_item_id, $items, $source_unit_id, $source_quantity) > (float) $sourceItem->stock)
+                                        <span class="text-danger d-block">⚠ más de lo que hay en stock — revisa si no venía arrastrando saldo negativo de antes</span>
+                                    @endif
+                                </small>
+                            @endif
                         </div>
 
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <label class="font-weight-bold">Fecha</label>
                             <input type="date"
                                    class="form-control @error('event_date') is-invalid @enderror"

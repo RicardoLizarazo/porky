@@ -6,6 +6,7 @@ use Livewire\Component;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
 use App\Models\ProductionBatch;
+use App\Livewire\Inventory\Concerns\HasUnitOptions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Validate;
@@ -13,11 +14,16 @@ use Livewire\Attributes\On;
 
 class ProductionBatches extends Component
 {
+    use HasUnitOptions;
+
     #[Validate('required|exists:inventory_items,id')]
     public $output_inventory_item_id;
 
     #[Validate('required|numeric|min:0.0001')]
     public $quantity_produced;
+
+    #[Validate('required|exists:units,id')]
+    public $quantity_produced_unit_id;
 
     #[Validate('required|date')]
     public $batch_date;
@@ -38,7 +44,7 @@ class ProductionBatches extends Component
         $this->outputItems = InventoryItem::active()
             ->where('type', InventoryItem::TYPE_PREPARED)
             ->whereHas('batchRecipeIngredients')
-            ->with('baseUnit')
+            ->with(['baseUnit', 'itemUnits.unit'])
             ->orderBy('name')
             ->get();
 
@@ -72,19 +78,26 @@ class ProductionBatches extends Component
      * Consumo estimado de cada insumo de la ficha, multiplicado por la
      * cantidad a producir — lo mismo que se aplicará al confirmar.
      */
+    private function quantityProducedBase(): float
+    {
+        return $this->toBaseQuantity($this->output_inventory_item_id, $this->outputItems, $this->quantity_produced_unit_id, $this->quantity_produced);
+    }
+
     private function consumptionPreview(): array
     {
         $item = $this->outputItem();
 
-        if (!$item || !$this->quantity_produced) {
+        if (!$item || !$this->quantity_produced || !$this->quantity_produced_unit_id) {
             return [];
         }
 
+        $quantityProducedBase = $this->quantityProducedBase();
+
         $recipe = $item->batchRecipeIngredients()->with('ingredientItem')->get();
 
-        return $recipe->map(function ($line) {
+        return $recipe->map(function ($line) use ($quantityProducedBase) {
             $factor = $line->ingredientItem->factorToBase($line->unit_id);
-            $quantityConsumed = $factor * (float) $line->quantity * (float) $this->quantity_produced;
+            $quantityConsumed = $factor * (float) $line->quantity * $quantityProducedBase;
             $unitCost = $line->ingredientItem->average_cost;
 
             return [
@@ -100,9 +113,14 @@ class ProductionBatches extends Component
 
     public function resetInput()
     {
-        $this->reset(['output_inventory_item_id', 'quantity_produced', 'notes']);
+        $this->reset(['output_inventory_item_id', 'quantity_produced', 'quantity_produced_unit_id', 'notes']);
         $this->batch_date = now()->format('Y-m-d');
         $this->resetValidation();
+    }
+
+    public function updatedOutputInventoryItemId()
+    {
+        $this->quantity_produced_unit_id = null;
     }
 
     #[On('create')]
@@ -130,13 +148,15 @@ class ProductionBatches extends Component
             return;
         }
 
-        $totalCost = collect($preview)->sum('subtotal');
-        $unitCost = $totalCost / (float) $this->quantity_produced;
+        $quantityProducedBase = $this->quantityProducedBase();
 
-        DB::transaction(function () use ($preview, $totalCost, $unitCost) {
+        $totalCost = collect($preview)->sum('subtotal');
+        $unitCost = $totalCost / $quantityProducedBase;
+
+        DB::transaction(function () use ($preview, $totalCost, $unitCost, $quantityProducedBase) {
             $batch = ProductionBatch::create([
                 'output_inventory_item_id' => $this->output_inventory_item_id,
-                'quantity_produced' => $this->quantity_produced,
+                'quantity_produced' => $quantityProducedBase,
                 'total_cost' => $totalCost,
                 'unit_cost' => $unitCost,
                 'batch_date' => $this->batch_date,
@@ -170,15 +190,15 @@ class ProductionBatches extends Component
             }
 
             $outputItem = InventoryItem::whereKey($this->output_inventory_item_id)->lockForUpdate()->first();
-            $newAverage = $outputItem->applyWeightedAverage((float) $this->quantity_produced, $unitCost);
-            $newOutputStock = $outputItem->stock + (float) $this->quantity_produced;
+            $newAverage = $outputItem->applyWeightedAverage($quantityProducedBase, $unitCost);
+            $newOutputStock = $outputItem->stock + $quantityProducedBase;
 
             $outputItem->update(['stock' => $newOutputStock, 'average_cost' => $newAverage]);
 
             InventoryMovement::create([
                 'inventory_item_id' => $outputItem->id,
                 'type' => InventoryMovement::TYPE_PRODUCTION_IN,
-                'quantity' => (float) $this->quantity_produced,
+                'quantity' => $quantityProducedBase,
                 'unit_cost' => $unitCost,
                 'balance_after' => $newOutputStock,
                 'reference_id' => $batch->id,

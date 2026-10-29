@@ -10,8 +10,9 @@
     <table class="table table-sm">
         <thead>
             <tr>
-                <th style="min-width:200px;">Pieza</th>
-                <th style="width:120px;">Cantidad</th>
+                <th style="min-width:180px;">Pieza</th>
+                <th style="min-width:130px;">Unidad</th>
+                <th style="width:110px;">Cantidad</th>
                 <th style="width:140px;">Valor asignado</th>
                 <th style="width:120px;">Costo resultante</th>
                 <th style="width:40px;"></th>
@@ -26,6 +27,15 @@
                             <option value="">Seleccione...</option>
                             @foreach($items as $item)
                                 <option value="{{ $item->id }}">{{ $item->name }}</option>
+                            @endforeach
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-control form-control-sm @error('outputs.'.$index.'.unit_id') is-invalid @enderror"
+                                wire:model.live="outputs.{{ $index }}.unit_id">
+                            <option value="">Unidad...</option>
+                            @foreach($this->unitOptionsFor($row['output_inventory_item_id'] ?? null, $items) as $unit)
+                                <option value="{{ $unit['id'] }}">{{ $unit['label'] }}</option>
                             @endforeach
                         </select>
                     </td>

@@ -22,7 +22,7 @@
                     </small>
 
                     <div class="row">
-                        <div class="col-md-6">
+                        <div class="col-md-5">
                             <label class="font-weight-bold">Producto que se alistó</label>
                             <select class="form-control @error('source_inventory_item_id') is-invalid @enderror"
                                     wire:model.live="source_inventory_item_id">
@@ -38,19 +38,36 @@
                             @if($sourceItem)
                                 <small class="d-block mt-1">
                                     <strong>Stock disponible:</strong> {{ number_format($sourceItem->stock, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
-                                    @if($source_quantity && (float) $source_quantity > (float) $sourceItem->stock)
-                                        <span class="text-danger">⚠ estás procesando más de lo que hay en stock</span>
-                                    @endif
                                 </small>
                             @endif
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-3">
+                            <label class="font-weight-bold">Unidad</label>
+                            <select class="form-control @error('source_unit_id') is-invalid @enderror"
+                                    wire:model.live="source_unit_id">
+                                <option value="">Unidad...</option>
+                                @foreach($this->unitOptionsFor($source_inventory_item_id, $items) as $unit)
+                                    <option value="{{ $unit['id'] }}">{{ $unit['label'] }}</option>
+                                @endforeach
+                            </select>
+                            @error('source_unit_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                        </div>
+
+                        <div class="col-md-4">
                             <label class="font-weight-bold">Cantidad procesada</label>
                             <input type="number" step="0.0001" min="0"
                                    class="form-control @error('source_quantity') is-invalid @enderror"
                                    wire:model.live.debounce.400ms="source_quantity">
                             @error('source_quantity') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            @if($sourceItem && $source_unit_id && $source_quantity)
+                                <small class="text-info d-block">
+                                    ≈ {{ number_format($this->toBaseQuantity($source_inventory_item_id, $items, $source_unit_id, $source_quantity), 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }}
+                                    @if((float) $this->toBaseQuantity($source_inventory_item_id, $items, $source_unit_id, $source_quantity) > (float) $sourceItem->stock)
+                                        <span class="text-danger d-block">⚠ más de lo que hay en stock</span>
+                                    @endif
+                                </small>
+                            @endif
                         </div>
                     </div>
 
@@ -84,10 +101,10 @@
                         </div>
                     </div>
 
-                    @if($sourceItem && $source_quantity && $output_percent)
+                    @if($sourceItem && $source_unit_id && $source_quantity && $output_percent)
                         <div class="alert alert-info mt-3">
                             <strong>Equivale a:</strong> {{ number_format($outputQuantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }} aprovechables
-                            de {{ number_format($source_quantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }} procesados
+                            de {{ number_format($this->toBaseQuantity($source_inventory_item_id, $items, $source_unit_id, $source_quantity), 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }} procesados
                             &nbsp;|&nbsp;
                             <strong>Merma:</strong> {{ number_format(100 - $output_percent, 2) }}% ({{ number_format($wasteQuantity, 2) }} {{ $sourceItem->baseUnit->abbreviation ?? '' }})
                             <br>
