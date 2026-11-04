@@ -19,6 +19,7 @@
         <div class="col-12">
             @include('inventory.purchases.create')
             @include('inventory.purchases.edit')
+            @include('inventory.purchases._batch-merma')
             <div class="card">
                 <div class="card-header">
                     <h3>Compras
@@ -156,6 +157,33 @@
         Livewire.on('voided', () => {
             $('#modal-edit').modal('hide');
             Swal.fire({ icon: 'success', title: 'Compra anulada', text: 'El inventario fue revertido.', showConfirmButton: false, timer: 2000 });
+        });
+
+        Livewire.on('open-batch-merma-modal', () => {
+            $('#modal-edit').modal('hide');
+            $('#modal-batch-merma').modal('show');
+        });
+
+        Livewire.on('confirmDuplicateMerma', ({ products }) => {
+            Swal.fire({
+                title: 'Ya existe una merma hoy para: ' + products,
+                text: '¿Seguro que quieres registrar otra merma de esos productos en la misma fecha?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ffc107',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, registrarlas de todas formas',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call('storeBatchMerma', true);
+                }
+            });
+        });
+
+        Livewire.on('batchMermaStored', () => {
+            $('#modal-batch-merma').modal('hide');
+            Swal.fire({ icon: 'success', title: 'Mermas registradas correctamente', showConfirmButton: false, timer: 1500 });
         });
 
         Livewire.on('delete', id => {

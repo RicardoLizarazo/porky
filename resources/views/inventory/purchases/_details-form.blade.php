@@ -23,7 +23,7 @@
                     @if(!$readOnly)
                         <th style="width:40px;"></th>
                     @elseif($status === 'confirmed')
-                        <th style="width:60px;"></th>
+                        <th style="width:70px;">Mermar</th>
                     @endif
                 </tr>
             </thead>
@@ -36,7 +36,6 @@
                             $row['quantity'] ?? null,
                             $row['unit_cost'] ?? null
                         );
-                        $baseQtyForMerma = $equivalence['quantity'] ?? ($row['quantity'] ?: 0);
                     @endphp
                     <tr wire:key="detail-{{ $purchase_id }}-{{ $supplier_id }}-{{ $index }}">
                         <td>
@@ -89,14 +88,9 @@
                                 </button>
                             </td>
                         @elseif($status === 'confirmed')
-                            <td>
+                            <td class="text-center align-middle">
                                 @if($row['inventory_item_id'])
-                                    <a href="{{ route('mermas') }}?source_inventory_item_id={{ $row['inventory_item_id'] }}&source_quantity={{ $baseQtyForMerma }}"
-                                       class="btn btn-sm btn-outline-warning"
-                                       title="Registrar merma de este producto"
-                                       data-toggle="tooltip">
-                                        <i class="fas fa-recycle"></i>
-                                    </a>
+                                    <input type="checkbox" wire:model.live="mermaSelected.{{ $index }}">
                                 @endif
                             </td>
                         @endif
@@ -109,6 +103,10 @@
     @if(!$readOnly)
         <button type="button" class="btn btn-outline-primary btn-sm" wire:click="addDetail">
             + Agregar línea
+        </button>
+    @elseif($status === 'confirmed')
+        <button type="button" class="btn btn-warning btn-sm" wire:click="openBatchMerma">
+            <i class="fas fa-recycle mr-1"></i> Registrar merma de los seleccionados
         </button>
     @endif
 

@@ -166,9 +166,28 @@ class Mermas extends Component
         }
     }
 
-    public function store()
+    /**
+     * Evita registrar dos veces, sin querer, la merma del mismo producto el
+     * mismo día (fácil que pase si llegan varias facturas en el día). No
+     * cuenta las mermas ya anuladas.
+     */
+    public function hasDuplicateToday(): bool
+    {
+        return InventoryTransformation::where('type', InventoryTransformation::TYPE_MERMA)
+            ->where('source_inventory_item_id', $this->source_inventory_item_id)
+            ->where('event_date', $this->event_date)
+            ->where('status', '!=', InventoryTransformation::STATUS_VOIDED)
+            ->exists();
+    }
+
+    public function store($forceDuplicate = false)
     {
         $this->validate();
+
+        if (!$forceDuplicate && $this->hasDuplicateToday()) {
+            $this->dispatch('confirmDuplicateMerma');
+            return;
+        }
 
         $outputQuantity = $this->computedOutputQuantity();
 

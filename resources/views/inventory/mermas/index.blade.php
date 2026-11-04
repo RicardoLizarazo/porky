@@ -60,6 +60,23 @@
             Swal.fire({ icon: 'success', title: 'Merma registrada correctamente', showConfirmButton: false, timer: 1500 });
         });
 
+        Livewire.on('confirmDuplicateMerma', () => {
+            Swal.fire({
+                title: 'Ya existe una merma de este producto hoy',
+                text: '¿Seguro que quieres registrar otra merma del mismo producto en la misma fecha?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ffc107',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Sí, registrarla de todas formas',
+                cancelButtonText: 'Cancelar'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call('store', true);
+                }
+            });
+        });
+
         Livewire.on('confirmVoid', ({ id }) => {
             Swal.fire({
                 title: '¿Anular esta merma?',

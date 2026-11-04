@@ -8,6 +8,9 @@ use App\Models\PurchaseDetail;
 use App\Models\Supplier;
 use App\Models\InventoryItem;
 use App\Models\InventoryMovement;
+use App\Models\InventoryTransformation;
+use App\Services\Inventory\InventoryTransformationService;
+use App\Livewire\Inventory\Concerns\HasUnitOptions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Validate;
@@ -16,6 +19,8 @@ use Livewire\Attributes\On;
 
 class Purchases extends Component
 {
+    use HasUnitOptions;
+
     #[Locked]
     public $purchase_id;
 
@@ -48,6 +53,13 @@ class Purchases extends Component
     /** true cuando el modal se abre sólo para consulta (compra confirmada) */
     public $readOnly = false;
 
+    /** checkboxes por línea de la compra, para elegir qué productos mermar de una vez */
+    public $mermaSelected = [];
+
+    public $mermaRows = [];
+    public $mermaDate;
+    public $allItems = [];
+
     public function mount()
     {
         if (!Auth::user()?->can('purchases.view')) {
@@ -72,7 +84,7 @@ class Purchases extends Component
         $this->reset([
             'purchase_id', 'status', 'supplier_id', 'invoice_number',
             'purchase_date', 'notes', 'details', 'supplierItems', 'readOnly',
-            'voidedAt', 'voidedByName',
+            'voidedAt', 'voidedByName', 'mermaSelected', 'mermaRows',
         ]);
 
         $this->purchase_date = now()->format('Y-m-d');
@@ -186,6 +198,156 @@ class Purchases extends Component
         ])->toArray();
 
         $this->dispatch('open-create-modal');
+    }
+
+    /**
+     * Abre un modal para registrar la merma de varios productos de esta
+     * misma compra de una sola vez — evita tener que ir uno por uno al
+     * módulo de Merma, re-buscando la factura cada vez. Cada producto
+     * marcado se convierte en su propia transformación de merma
+     * (independiente, anulable por separado), usando el mismo
+     * InventoryTransformationService de siempre.
+     */
+    public function openBatchMerma()
+    {
+        $this->mermaRows = collect($this->details)
+            ->filter(fn ($row, $i) => !empty($this->mermaSelected[$i]) && !empty($row['inventory_item_id']))
+            ->map(function ($row) {
+                $item = collect($this->supplierItems)->firstWhere('id', (int) $row['inventory_item_id']);
+                $factor = $item ? $item->factorToBase((int) $row['unit_id']) : 1;
+                $baseQty = (float) $row['quantity'] * $factor;
+
+                return [
+                    'source_inventory_item_id' => $row['inventory_item_id'],
+                    'source_item_name' => $item->name ?? '-',
+                    'source_unit_abbr' => $item->baseUnit->abbreviation ?? '',
+                    'source_quantity' => round($baseQty, 4),
+                    'source_unit_id' => $item->base_unit_id ?? null,
+                    'output_inventory_item_id' => $row['inventory_item_id'],
+                    'output_percent' => '',
+                    'reason' => 'limpieza',
+                    'notes' => '',
+                ];
+            })
+            ->values()
+            ->toArray();
+
+        if (empty($this->mermaRows)) {
+            $this->dispatch('error', 'Selecciona al menos un producto para registrar la merma.');
+            return;
+        }
+
+        $this->mermaDate = now()->format('Y-m-d');
+        $this->allItems = InventoryItem::active()->with(['baseUnit', 'itemUnits.unit'])->orderBy('name')->get();
+
+        $this->dispatch('open-batch-merma-modal');
+    }
+
+    public function removeMermaRow($index)
+    {
+        unset($this->mermaRows[$index]);
+        $this->mermaRows = array_values($this->mermaRows);
+    }
+
+    private function mermaRowSourceQuantityBase($index): float
+    {
+        if (!isset($this->mermaRows[$index])) {
+            return 0;
+        }
+
+        $row = $this->mermaRows[$index];
+
+        return $this->toBaseQuantity($row['source_inventory_item_id'], $this->allItems, $row['source_unit_id'], $row['source_quantity']);
+    }
+
+    public function mermaRowOutputQuantity($index): float
+    {
+        if (!isset($this->mermaRows[$index]) || !$this->mermaRows[$index]['output_percent']) {
+            return 0;
+        }
+
+        $row = $this->mermaRows[$index];
+
+        return $this->mermaRowSourceQuantityBase($index) * (float) $row['output_percent'] / 100;
+    }
+
+    public function mermaRowRecoveredCost($index): float
+    {
+        if (!isset($this->mermaRows[$index])) {
+            return 0;
+        }
+
+        $row = $this->mermaRows[$index];
+        $sourceItem = collect($this->allItems)->firstWhere('id', (int) $row['source_inventory_item_id']);
+        $outputQuantity = $this->mermaRowOutputQuantity($index);
+
+        if (!$sourceItem || $outputQuantity <= 0) {
+            return 0;
+        }
+
+        return ($this->mermaRowSourceQuantityBase($index) * $sourceItem->average_cost) / $outputQuantity;
+    }
+
+    public function storeBatchMerma($forceDuplicate = false)
+    {
+        $this->validate([
+            'mermaDate' => 'required|date',
+            'mermaRows' => 'required|array|min:1',
+            'mermaRows.*.source_quantity' => 'required|numeric|min:0.0001',
+            'mermaRows.*.source_unit_id' => 'required|exists:units,id',
+            'mermaRows.*.output_inventory_item_id' => 'required|exists:inventory_items,id',
+            'mermaRows.*.output_percent' => 'required|numeric|min:0.01|max:100',
+            'mermaRows.*.reason' => 'required|in:limpieza,danado,vencido,otro',
+        ]);
+
+        if (!$forceDuplicate) {
+            $duplicates = collect($this->mermaRows)
+                ->filter(fn ($row) => InventoryTransformation::where('type', InventoryTransformation::TYPE_MERMA)
+                    ->where('source_inventory_item_id', $row['source_inventory_item_id'])
+                    ->where('event_date', $this->mermaDate)
+                    ->where('status', '!=', InventoryTransformation::STATUS_VOIDED)
+                    ->exists())
+                ->pluck('source_item_name')
+                ->unique()
+                ->values();
+
+            if ($duplicates->isNotEmpty()) {
+                $this->dispatch('confirmDuplicateMerma', ['products' => $duplicates->implode(', ')]);
+                return;
+            }
+        }
+
+        $service = new InventoryTransformationService();
+
+        DB::transaction(function () use ($service) {
+            foreach ($this->mermaRows as $index => $row) {
+                $sourceQuantityBase = $this->mermaRowSourceQuantityBase($index);
+                $outputQuantity = $sourceQuantityBase * (float) $row['output_percent'] / 100;
+
+                $service->create([
+                    'type' => InventoryTransformation::TYPE_MERMA,
+                    'source_inventory_item_id' => $row['source_inventory_item_id'],
+                    'source_quantity' => $sourceQuantityBase,
+                    'purchase_id' => null,
+                    'reason' => $row['reason'],
+                    'event_date' => $this->mermaDate,
+                    'notes' => $row['notes'] ?: null,
+                    'created_by' => Auth::id(),
+                    'outputs' => [
+                        [
+                            'output_inventory_item_id' => $row['output_inventory_item_id'],
+                            'quantity' => $outputQuantity,
+                            'assigned_value' => 1,
+                        ],
+                    ],
+                ]);
+            }
+        });
+
+        $this->mermaSelected = [];
+        $this->mermaRows = [];
+
+        $this->dispatch('batchMermaStored');
     }
 
     public function addDetail()
