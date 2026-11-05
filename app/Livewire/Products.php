@@ -414,6 +414,25 @@ class Products extends Component
             'recipeRows.*.quantity' => 'required|numeric|min:0.0001',
         ]);
 
+        // Una unidad que no sea la base ni una alterna del ítem impediría
+        // descontar ese ingrediente al vender.
+        $items = InventoryItem::with('itemUnits')
+            ->whereIn('id', collect($this->recipeRows)->pluck('inventory_item_id'))
+            ->get()
+            ->keyBy('id');
+
+        foreach ($this->recipeRows as $index => $row) {
+            $item = $items[$row['inventory_item_id']];
+
+            if ((int) $row['unit_id'] !== (int) $item->base_unit_id && !$item->itemUnits->contains('unit_id', (int) $row['unit_id'])) {
+                $this->addError("recipeRows.{$index}.unit_id", "Esta unidad no está configurada para {$item->name}.");
+            }
+        }
+
+        if ($this->getErrorBag()->isNotEmpty()) {
+            return;
+        }
+
         $product = Product::findOrFail($this->recipeProductId);
 
         $product->recipeIngredients()->delete();

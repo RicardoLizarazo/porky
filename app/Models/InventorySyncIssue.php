@@ -7,6 +7,12 @@ use Illuminate\Database\Eloquent\Model;
 class InventorySyncIssue extends Model
 {
     const REASON_UNLINKED_PRODUCT = 'unlinked_product';
+    const REASON_INVALID_RECIPE_UNIT = 'invalid_recipe_unit';
+
+    public static array $reasons = [
+        self::REASON_UNLINKED_PRODUCT => 'Producto sin vincular a inventario',
+        self::REASON_INVALID_RECIPE_UNIT => 'Ficha técnica con una unidad sin configurar: ese ingrediente no se descontó',
+    ];
 
     protected $fillable = [
         'product_id',

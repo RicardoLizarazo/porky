@@ -603,6 +603,13 @@ return [
                     'active' => ['inventory-movements*'],
                 ],
                 [
+                    'text' => 'Trazabilidad de Inventario',
+                    'url'  => 'inventory-traceability',
+                    'icon' => 'fas fa-route',
+                    'can'  => 'inventory_movements.view',
+                    'active' => ['inventory-traceability*'],
+                ],
+                [
                     'text' => 'Historial de Precios',
                     'url'  => 'price-history',
                     'icon' => 'fas fa-chart-line',

@@ -27,11 +27,7 @@ class InventorySyncIssuesTable extends DataTableComponent
                 ->label(fn($row) => e($row->product->name ?? 'Producto eliminado')),
 
             Column::make("Motivo", "reason")
-                ->format(fn($value) =>
-                    $value === 'unlinked_product'
-                        ? 'Producto sin vincular a inventario'
-                        : e($value)
-                ),
+                ->format(fn($value) => e(InventorySyncIssue::$reasons[$value] ?? $value)),
 
             Column::make("Veces detectado", "occurrences")
                 ->sortable(),

@@ -47,6 +47,9 @@
                                     <option value="{{ $unit['id'] }}">{{ $unit['label'] }}</option>
                                 @endforeach
                             </select>
+                            @error('recipeRows.'.$i.'.unit_id')
+                                <small class="text-danger">{{ $message }}</small>
+                            @enderror
                         </div>
                         <div class="col-md-3">
                             <input type="number" step="0.0001" min="0"

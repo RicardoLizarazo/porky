@@ -47,7 +47,7 @@ class SalesInventorySync
 
             // Plato preparado con ficha técnica: cada ingrediente se descuenta
             // proporcional a la cantidad vendida.
-            $recipe = $product->recipeIngredients()->with('inventoryItem')->get();
+            $recipe = $product->recipeIngredients()->with('inventoryItem.itemUnits')->get();
 
             if ($recipe->isEmpty()) {
                 if ($delta > 0) {
@@ -56,13 +56,33 @@ class SalesInventorySync
                 return;
             }
 
-            DB::transaction(function () use ($recipe, $detail, $delta) {
+            $hasInvalidUnit = false;
+
+            DB::transaction(function () use ($recipe, $detail, $delta, &$hasInvalidUnit) {
                 foreach ($recipe as $line) {
-                    $factor = $line->inventoryItem->factorToBase($line->unit_id);
+                    // Una unidad sin configurar sólo deja por fuera su ingrediente:
+                    // los demás se descuentan y el caso queda en Pendientes.
+                    try {
+                        $factor = $line->inventoryItem->factorToBase($line->unit_id);
+                    } catch (\InvalidArgumentException $e) {
+                        $hasInvalidUnit = true;
+
+                        Log::warning('SalesInventorySync: ficha técnica con unidad sin configurar', [
+                            'product_id' => $line->product_id,
+                            'inventory_item_id' => $line->inventory_item_id,
+                            'unit_id' => $line->unit_id,
+                        ]);
+
+                        continue;
+                    }
 
                     $this->applyItemDelta($line->inventory_item_id, $detail, $delta * $line->quantity * $factor);
                 }
             });
+
+            if ($hasInvalidUnit && $delta > 0) {
+                $this->recordSyncIssue($detail, InventorySyncIssue::REASON_INVALID_RECIPE_UNIT);
+            }
         } catch (\Throwable $e) {
             Log::error('SalesInventorySync::adjustProductStock falló', [
                 'order_detail_id' => $detail->id,
@@ -221,6 +241,65 @@ class SalesInventorySync
     }
 
     /**
+     * Indica si una referencia ya tuvo descuento de venta (aunque se haya
+     * revertido). Sin movimientos = nunca se descontó, por ejemplo un pedido
+     * anterior al inventario, y no hay nada que reponer ni volver a descontar.
+     */
+    public function hasSaleMovements(string $referenceType, int $referenceId): bool
+    {
+        return $this->saleMovements($referenceType, $referenceId)->exists();
+    }
+
+    /**
+     * Mantiene el inventario al cambiar el estado de un pedido: cancelar lo
+     * repone y reactivar uno cancelado lo vuelve a descontar.
+     */
+    public function syncOrderStatusChange(Order $order, int $previousStatus, int $newStatus): void
+    {
+        $wasCancelled = $previousStatus === Order::STATUS_CANCELLED;
+        $isCancelled = $newStatus === Order::STATUS_CANCELLED;
+
+        if (!$wasCancelled && $isCancelled) {
+            $this->reverseAllForOrder($order->load('details'));
+        } elseif ($wasCancelled && !$isCancelled) {
+            $this->reapplyForOrder($order->load('details'));
+        }
+    }
+
+    /**
+     * Vuelve a descontar sólo lo que se había descontado y quedó revertido en
+     * neto cero. Lo que nunca tuvo movimientos sigue sin descontarse.
+     */
+    private function reapplyForOrder(Order $order): void
+    {
+        foreach ($order->details as $detail) {
+            $wasReversed = $this->hasSaleMovements(OrderDetail::class, $detail->id)
+                && abs((float) $this->saleMovements(OrderDetail::class, $detail->id)->sum('quantity')) < 0.0000001;
+
+            if (!$wasReversed) {
+                continue;
+            }
+
+            $this->adjustProductStock($detail, (int) $detail->quantity);
+
+            if (preg_match('/EMPAQUE=(\d+)/', $detail->comment ?? '', $matches)) {
+                $this->syncLinePackaging($detail, (int) $matches[1]);
+            }
+        }
+
+        if ($this->hasSaleMovements(Order::class, $order->id)) {
+            $this->applyDomicilioPackaging($order);
+        }
+    }
+
+    private function saleMovements(string $referenceType, int $referenceId)
+    {
+        return InventoryMovement::where('reference_type', $referenceType)
+            ->where('reference_id', $referenceId)
+            ->whereIn('type', [InventoryMovement::TYPE_SALE_OUT, InventoryMovement::TYPE_SALE_REVERSAL_IN]);
+    }
+
+    /**
      * Deja el neto de movimientos de un ítem contra una referencia en
      * exactamente $desiredSignedQuantity, creando sólo la diferencia.
      */
@@ -262,9 +341,10 @@ class SalesInventorySync
         ]);
     }
 
-    private function recordSyncIssue(OrderDetail $detail): void
+    private function recordSyncIssue(OrderDetail $detail, string $reason = InventorySyncIssue::REASON_UNLINKED_PRODUCT): void
     {
         $issue = InventorySyncIssue::where('product_id', $detail->product_id)
+            ->where('reason', $reason)
             ->pending()
             ->first();
 
@@ -280,7 +360,7 @@ class SalesInventorySync
 
         InventorySyncIssue::create([
             'product_id' => $detail->product_id,
-            'reason' => InventorySyncIssue::REASON_UNLINKED_PRODUCT,
+            'reason' => $reason,
             'occurrences' => 1,
             'last_order_detail_id' => $detail->id,
             'last_seen_at' => now(),

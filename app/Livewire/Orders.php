@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use Livewire\Component;
 use App\Models\Order;
+use App\Models\OrderDetail;
 use App\Models\Product;
 use App\Models\Category;
 use App\Models\Customer;
@@ -11,8 +12,10 @@ use App\Models\TypeOrder;
 use App\Models\StatusOrder;
 use App\Models\User;
 use App\Models\KitchenOrderDetail;
+use App\Services\Inventory\SalesInventorySync;
 use Livewire\Attributes\On;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class Orders extends Component
 {
@@ -272,10 +275,15 @@ class Orders extends Component
     public function changeStatus($id, $status)
     {
         $order = Order::findOrFail($id);
+        $previousStatus = (int) $order->status_id;
 
-        $order->update([
-            'status_id' => $status
-        ]);
+        DB::transaction(function () use ($order, $status, $previousStatus) {
+            $order->update([
+                'status_id' => $status
+            ]);
+
+            (new SalesInventorySync())->syncOrderStatusChange($order, $previousStatus, (int) $status);
+        });
 
         $this->dispatch('refreshDatatable');
         $this->dispatch('success', message: 'Estado actualizado correctamente');
@@ -290,7 +298,13 @@ class Orders extends Component
     #[On('confirmDeleteOrder')]
     public function deleteOrder($id)
     {
-        Order::findOrFail($id)->delete();
+        $order = Order::with('details')->findOrFail($id);
+
+        DB::transaction(function () use ($order) {
+            (new SalesInventorySync())->reverseAllForOrder($order);
+
+            $order->delete();
+        });
 
         $this->dispatch('refreshDatatable');
         $this->dispatch('success', message: 'Pedido eliminado correctamente');
@@ -428,33 +442,67 @@ class Orders extends Component
 
         $this->calculateTotals();
 
-        $order->update([
-            'customer_id'     => $this->customer_id,
-            'type_id'         => $this->type_id,
-            'status_id'       => $this->status_id,
-            'payment_method'  => $this->payment_method,
-            'subtotal'        => $this->subtotal,
-            'packaging_total' => $this->packaging_total,
-            'delivery_cost'   => $this->delivery_cost,
-            'total'           => $this->total,
-            'total_items'     => count($this->items),
-            'comment'         => $this->comment,
-            'indication'      => $this->indication,
-        ]);
-
-        // Eliminar detalles existentes
-        $order->details()->delete();
-
-        // Crear nuevos detalles
-        foreach ($this->items as $item) {
-            $order->details()->create([
-                'product_id'   => $item['product_id'],
-                'product_name' => $item['name'],
-                'price'        => $item['price'],
-                'quantity'     => $item['qty'],
-                'subtotal'     => $item['price'] * $item['qty'],
+        DB::transaction(function () use ($order) {
+            $order->update([
+                'customer_id'     => $this->customer_id,
+                'type_id'         => $this->type_id,
+                'status_id'       => $this->status_id,
+                'payment_method'  => $this->payment_method,
+                'subtotal'        => $this->subtotal,
+                'packaging_total' => $this->packaging_total,
+                'delivery_cost'   => $this->delivery_cost,
+                'total'           => $this->total,
+                'total_items'     => count($this->items),
+                'comment'         => $this->comment,
+                'indication'      => $this->indication,
             ]);
-        }
+
+            $sync = new SalesInventorySync();
+            $previousDetails = $order->details()->get();
+
+            // Unidades que nunca se descontaron (p. ej. pedido anterior al
+            // inventario): siguen sin descontarse, sólo cuenta lo que se agregue.
+            $neverDiscounted = $previousDetails
+                ->reject(fn ($detail) => $sync->hasSaleMovements(OrderDetail::class, $detail->id))
+                ->groupBy('product_id')
+                ->map(fn ($details) => (int) $details->sum('quantity'));
+
+            $hadDomicilioPackaging = $sync->hasSaleMovements(Order::class, $order->id);
+
+            // Eliminar detalles existentes, reponiendo lo que habían descontado
+            foreach ($previousDetails as $detail) {
+                $sync->reverseAllForReference(OrderDetail::class, $detail->id);
+            }
+
+            $order->details()->delete();
+
+            // Crear nuevos detalles y descontar sus cantidades
+            foreach ($this->items as $item) {
+                $detail = $order->details()->create([
+                    'product_id'   => $item['product_id'],
+                    'product_name' => $item['name'],
+                    'price'        => $item['price'],
+                    'quantity'     => $item['qty'],
+                    'subtotal'     => $item['price'] * $item['qty'],
+                ]);
+
+                $units = (int) $item['qty'] - ($neverDiscounted[$item['product_id']] ?? 0);
+
+                if ($units > 0) {
+                    $sync->adjustProductStock($detail, $units);
+                }
+            }
+
+            if ($hadDomicilioPackaging) {
+                empty($this->items)
+                    ? $sync->reverseAllForReference(Order::class, $order->id)
+                    : $sync->applyDomicilioPackaging($order->load('details'));
+            }
+
+            if ((int) $this->status_id === Order::STATUS_CANCELLED) {
+                $sync->reverseAllForOrder($order->load('details'));
+            }
+        });
 
         $this->dispatch('update');
         $this->dispatch('refreshDatatable');

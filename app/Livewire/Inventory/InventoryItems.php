@@ -6,6 +6,7 @@ use Livewire\Component;
 use App\Models\InventoryItem;
 use App\Models\InventoryItemUnit;
 use App\Models\BatchRecipeIngredient;
+use App\Models\RecipeIngredient;
 use App\Models\Unit;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Validate;
@@ -139,6 +140,38 @@ class InventoryItems extends Component
         }
     }
 
+    /**
+     * Impide dejar sin configurar una unidad que una ficha técnica o de tanda
+     * sigue usando (al quitar una unidad alterna o cambiar la unidad base).
+     */
+    private function unitsInUseError(InventoryItem $item): ?string
+    {
+        $validUnitIds = collect($this->altUnits)
+            ->reject(fn($row) => empty($row['unit_id']) || $row['factor_to_base'] === '')
+            ->pluck('unit_id')
+            ->push($this->base_unit_id);
+
+        $recipes = RecipeIngredient::with('product')
+            ->where('inventory_item_id', $item->id)
+            ->whereNotIn('unit_id', $validUnitIds)
+            ->get()
+            ->map(fn($line) => $line->product->name ?? null);
+
+        $batches = BatchRecipeIngredient::with('outputItem')
+            ->where('ingredient_inventory_item_id', $item->id)
+            ->whereNotIn('unit_id', $validUnitIds)
+            ->get()
+            ->map(fn($line) => $line->outputItem->name ?? null);
+
+        $names = $recipes->concat($batches)->filter()->unique();
+
+        if ($names->isEmpty()) {
+            return null;
+        }
+
+        return 'No se puede guardar: estas fichas usan una unidad que quedaría sin configurar: ' . $names->implode(', ') . '.';
+    }
+
     public function store()
     {
         $this->validate();
@@ -190,6 +223,11 @@ class InventoryItems extends Component
         $this->validate();
 
         $item = InventoryItem::findOrFail($this->inventory_item_id);
+
+        if ($error = $this->unitsInUseError($item)) {
+            $this->dispatch('error', $error);
+            return;
+        }
 
         $item->update([
             'name' => $this->name,

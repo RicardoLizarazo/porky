@@ -109,6 +109,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/purchases', fn() => view('livewire.inventory.purchases'))->name('purchases');
     Route::get('/purchase-returns', fn() => view('livewire.inventory.purchase-returns'))->name('purchase-returns');
     Route::get('/inventory-movements', fn() => view('livewire.inventory.movements'))->name('inventory-movements');
+    Route::get('/inventory-traceability', fn() => view('livewire.inventory.inventory-traceability'))->name('inventory-traceability');
     Route::get('/price-history', fn() => view('livewire.inventory.price-history'))->name('price-history');
     Route::get('/inventory-sync-issues', fn() => view('livewire.inventory.sync-issues'))->name('inventory-sync-issues');
     Route::get('/dish-costs', fn() => view('livewire.inventory.dish-costs'))->name('dish-costs');
