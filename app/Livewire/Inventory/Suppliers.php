@@ -34,7 +34,7 @@ class Suppliers extends Component
     public $address;
 
     #[Validate('boolean')]
-    public $status = true;
+    public $status = 1;
 
     #[Validate('nullable')]
     public $notes;
@@ -68,7 +68,7 @@ class Suppliers extends Component
             'status', 'notes', 'selectedItems', 'skus',
         ]);
 
-        $this->status = true;
+        $this->status = 1;
         $this->resetValidation();
     }
 
@@ -127,7 +127,8 @@ class Suppliers extends Component
         $this->phone = $supplier->phone;
         $this->email = $supplier->email;
         $this->address = $supplier->address;
-        $this->status = (bool) $supplier->status;
+        // 1/0 y no booleano: el select compara contra las opciones "1"/"0"
+        $this->status = $supplier->status ? 1 : 0;
         $this->notes = $supplier->notes;
 
         foreach ($supplier->inventoryItems as $item) {

@@ -160,8 +160,19 @@
         });
 
         Livewire.on('open-batch-merma-modal', () => {
-            $('#modal-edit').modal('hide');
-            $('#modal-batch-merma').modal('show');
+            const $edit = $('#modal-edit');
+            const showBatchMerma = () => $('#modal-batch-merma').modal('show');
+
+            // Hay que esperar a que el modal de edición termine de cerrarse:
+            // al terminar, Bootstrap quita "modal-open" del body. Si el de
+            // mermas ya estaba abierto, se queda sin scroll propio y el scroll
+            // pasa a la página de compras (se nota con muchos productos).
+            if ($edit.is(':visible')) {
+                $edit.one('hidden.bs.modal', showBatchMerma);
+                $edit.modal('hide');
+            } else {
+                showBatchMerma();
+            }
         });
 
         Livewire.on('confirmDuplicateMerma', ({ products }) => {

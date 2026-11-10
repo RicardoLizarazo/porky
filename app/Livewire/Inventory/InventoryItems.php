@@ -34,7 +34,7 @@ class InventoryItems extends Component
     public $min_stock;
 
     #[Validate('boolean')]
-    public $is_active = true;
+    public $is_active = 1;
 
     #[Validate('boolean')]
     public $is_default_packaging = false;
@@ -100,7 +100,7 @@ class InventoryItems extends Component
         ]);
 
         $this->type = 'raw_material';
-        $this->is_active = true;
+        $this->is_active = 1;
         $this->is_default_packaging = false;
         $this->resetValidation();
     }
@@ -206,7 +206,8 @@ class InventoryItems extends Component
         $this->type = $item->type;
         $this->base_unit_id = $item->base_unit_id;
         $this->min_stock = $item->min_stock;
-        $this->is_active = (bool) $item->is_active;
+        // 1/0 y no booleano: el select compara contra las opciones "1"/"0"
+        $this->is_active = $item->is_active ? 1 : 0;
         $this->is_default_packaging = (bool) $item->is_default_packaging;
         $this->notes = $item->notes;
 
