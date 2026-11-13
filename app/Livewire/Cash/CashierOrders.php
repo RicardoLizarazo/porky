@@ -357,8 +357,22 @@ class CashierOrders extends Component
             |--------------------------------------------------------------------------
             */
     
-            DB::transaction(function () use ($session, $payments) {
-    
+            $alreadyPaid = DB::transaction(function () use ($session, $payments) {
+
+                /*
+                | Bloqueo de fila: si llegan dos peticiones de cobro simultáneas
+                | (doble clic), la segunda espera aquí hasta que la primera
+                | termine y luego ve el pedido ya pagado, sin duplicar pagos.
+                */
+                $lockedOrder = Order::query()
+                    ->whereKey($this->order->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $lockedOrder || $lockedOrder->is_paid) {
+                    return true;
+                }
+
                 foreach ($payments as $payment) {
     
                     CashPayment::create([
@@ -431,8 +445,23 @@ class CashierOrders extends Component
     
                     $this->order->diningTable?->releaseWithMerges();
                 }
+
+                return false;
             });
-    
+
+            if ($alreadyPaid) {
+
+                $this->dispatch('close-payment-modal');
+
+                $this->dispatch(
+                    'swal',
+                    icon: 'info',
+                    title: 'Este pedido ya fue cobrado.'
+                );
+
+                return;
+            }
+
             $this->dispatch('close-payment-modal');
     
             $this->dispatch(

@@ -61,13 +61,16 @@
             </div>
         </div>
 
-        <div class="card-body">
+        <div class="card-body table-responsive">
             <table class="table table-sm table-striped">
                 <thead>
                     <tr>
                         <th>Mesa</th>
                         <th>Piso</th>
                         <th class="text-right">Pedidos</th>
+                        @foreach($paymentMethods as $method)
+                            <th class="text-right">{{ $method }}</th>
+                        @endforeach
                         <th class="text-right">Total</th>
                     </tr>
                 </thead>
@@ -77,13 +80,20 @@
                             <td>{{ $row->table_name ?? 'Sin mesa' }}</td>
                             <td>{{ $row->floor_name ?? '-' }}</td>
                             <td class="text-right">{{ $row->orders_count }}</td>
-                            <td class="text-right">
+                            @foreach($paymentMethods as $method)
+                                <td class="text-right">
+                                    $ {{ number_format($row->payments[$method], 0, ',', '.') }}
+                                </td>
+                            @endforeach
+                            <td class="text-right font-weight-bold">
                                 $ {{ number_format($row->total, 0, ',', '.') }}
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="4" class="text-center">Sin información</td>
+                            <td colspan="{{ 4 + count($paymentMethods) }}" class="text-center">
+                                Sin informaci車n
+                            </td>
                         </tr>
                     @endforelse
                 </tbody>

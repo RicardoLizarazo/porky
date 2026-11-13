@@ -18,7 +18,7 @@
 @stop
 
 @section('css')
-    @vite(['resources/sass/app.scss'])
+    @vite(['resources/css/app.css'])
 @stop
 
 @section('js')

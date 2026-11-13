@@ -646,11 +646,22 @@
 
                     wire:click="pay"
 
+                    {{-- Evita doble clic: se deshabilita mientras se procesa el cobro --}}
+                    wire:loading.attr="disabled"
+
+                    wire:target="pay"
+
                     @if($this->remaining>0) disabled @endif>
 
-                    <i class="fas fa-check-circle"></i>
+                    <span wire:loading.remove wire:target="pay">
+                        <i class="fas fa-check-circle"></i>
+                        Cobrar
+                    </span>
 
-                    Cobrar
+                    <span wire:loading wire:target="pay">
+                        <i class="fas fa-spinner fa-spin"></i>
+                        Procesando...
+                    </span>
 
                 </button>
 
