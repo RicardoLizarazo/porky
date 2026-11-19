@@ -20,11 +20,35 @@
         <div class="alert alert-success">
             Esta semana ya fue cerrada el {{ $week->closed_at?->format('d/m/Y H:i') }} por {{ $week->closedBy->name ?? '-' }}.
             El conteo capturado queda como referencia y no se puede modificar.
+            El stock y la diferencia que se muestran son los del momento del conteo, no el stock actual.
         </div>
     @endif
 
     <div class="card">
         <div class="card-body">
+            <div class="row mb-3">
+                <div class="col-md-6">
+                    <div class="input-group input-group-sm">
+                        <div class="input-group-prepend">
+                            <span class="input-group-text"><i class="fas fa-search"></i></span>
+                        </div>
+                        <input type="text" class="form-control"
+                               placeholder="Buscar producto por nombre o código..."
+                               wire:model.live.debounce.300ms="search">
+                        @if($search !== '')
+                            <div class="input-group-append">
+                                <button type="button" class="btn btn-outline-secondary" wire:click="$set('search', '')" title="Limpiar búsqueda">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+                <div class="col-md-6 text-md-right text-muted small pt-2">
+                    Mostrando {{ count($visibleItems) }} de {{ count($items) }} productos
+                </div>
+            </div>
+
             <div class="table-responsive">
                 <table class="table table-sm table-striped">
                     <thead>
@@ -32,22 +56,58 @@
                             <th>Producto</th>
                             <th>Tipo</th>
                             <th>Stock del sistema</th>
+                            <th style="width:150px;">Unidad de conteo</th>
                             <th style="width:160px;">Cantidad contada</th>
                             <th>Diferencia</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach($items as $item)
-                            @php $diff = $this->differenceFor($item->id); @endphp
+                        @forelse($visibleItems as $item)
+                            @php
+                                $diff = $this->differenceFor($item->id);
+                                $systemQty = $this->systemQuantityFor($item->id);
+                                $snapshot = $snapshots[$item->id] ?? null;
+                                $unitOptions = $this->unitOptionsFor($item->id, $items);
+                                $selectedUnitId = (int) ($countUnit[$item->id] ?? $item->base_unit_id);
+                                $countedBase = $this->countedBaseFor($item->id);
+                            @endphp
                             <tr>
                                 <td>{{ $item->name }}</td>
                                 <td>{{ $item->type_label }}</td>
-                                <td>{{ number_format($item->stock, 2) }} {{ $item->baseUnit->abbreviation ?? '' }}</td>
+                                <td>
+                                    @if($systemQty === null)
+                                        <span class="text-muted">-</span>
+                                    @else
+                                        {{ number_format($systemQty, 2) }} {{ $item->baseUnit->abbreviation ?? '' }}
+                                        @if($snapshot)
+                                            <br><small class="text-muted">al contar</small>
+                                        @endif
+                                    @endif
+                                </td>
+                                <td>
+                                    @if(count($unitOptions) > 1)
+                                        <select class="form-control form-control-sm"
+                                                wire:model.live="countUnit.{{ $item->id }}"
+                                                {{ $isClosed ? 'disabled' : '' }}>
+                                            @foreach($unitOptions as $option)
+                                                <option value="{{ $option['id'] }}">{{ $option['label'] }}</option>
+                                            @endforeach
+                                        </select>
+                                    @else
+                                        <span class="text-muted">{{ $unitOptions[0]['label'] ?? '' }}</span>
+                                    @endif
+                                </td>
                                 <td>
                                     <input type="number" step="0.0001" min="0"
                                            class="form-control form-control-sm"
                                            wire:model.live.debounce.400ms="counted.{{ $item->id }}"
                                            {{ $isClosed ? 'disabled' : '' }}>
+                                    @if($countedBase !== null && $selectedUnitId !== (int) $item->base_unit_id)
+                                        <small class="text-muted d-block">= {{ number_format($countedBase, 2) }} {{ $item->baseUnit->abbreviation ?? '' }}</small>
+                                    @endif
+                                    @if($snapshot && $snapshot['counted_at'])
+                                        <small class="text-muted">Contado {{ $snapshot['counted_at'] }}</small>
+                                    @endif
                                 </td>
                                 <td>
                                     @if($diff)
@@ -60,7 +120,13 @@
                                     @endif
                                 </td>
                             </tr>
-                        @endforeach
+                        @empty
+                            <tr>
+                                <td colspan="6" class="text-center text-muted">
+                                    Ningún producto coincide con "{{ $search }}".
+                                </td>
+                            </tr>
+                        @endforelse
                     </tbody>
                 </table>
             </div>

@@ -3,21 +3,37 @@
 namespace App\Livewire\Inventory;
 
 use Livewire\Component;
+use App\Livewire\Inventory\Concerns\HasUnitOptions;
 use App\Models\InventoryItem;
 use App\Models\InventoryWeek;
 use App\Models\InventoryWeekCount;
 use App\Models\InventoryMovement;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class InventoryWeekCounts extends Component
 {
+    use HasUnitOptions;
+
     public InventoryWeek $week;
 
-    /** [inventory_item_id => cantidad contada (string mientras se escribe)] */
+    /** [inventory_item_id => cantidad contada en la unidad elegida (string mientras se escribe)] */
     public $counted = [];
 
+    /** [inventory_item_id => unit_id en que se digita el conteo] */
+    public $countUnit = [];
+
+    public $search = '';
+
     public $items = [];
+
+    /**
+     * Lo congelado por producto al guardar su conteo por primera vez:
+     * [inventory_item_id => ['system_quantity', 'unit_cost', 'counted_at']].
+     * Es contra esto que se ajusta al cerrar, así que es lo que se muestra.
+     */
+    public $snapshots = [];
 
     public function mount(InventoryWeek $week)
     {
@@ -27,42 +43,189 @@ class InventoryWeekCounts extends Component
 
         $this->week = $week;
 
-        $this->items = InventoryItem::active()
-            ->with('baseUnit')
-            ->orderBy('type')
-            ->orderBy('name')
-            ->get();
+        // Además de los activos, se incluyen los que tienen conteo en esta
+        // semana aunque se hayan desactivado después, para que una semana
+        // cerrada siempre muestre todo lo que se contó.
+        $countedItemIds = InventoryWeekCount::where('inventory_week_id', $week->id)
+            ->pluck('inventory_item_id');
 
-        $existing = InventoryWeekCount::where('inventory_week_id', $week->id)
+        // Orden alfabético sin distinguir mayúsculas, tildes ni espacios
+        // sobrantes al inicio del nombre (hay productos como " Magui").
+        $this->items = InventoryItem::query()
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereIn('id', $countedItemIds))
+            ->with(['baseUnit', 'itemUnits.unit'])
             ->get()
-            ->keyBy('inventory_item_id');
+            ->sortBy(fn (InventoryItem $item) => self::normalize($item->name))
+            ->values();
+
+        $this->loadSnapshots();
+
+        $lastUnits = $this->lastUsedUnits();
 
         foreach ($this->items as $item) {
-            $this->counted[$item->id] = optional($existing->get($item->id))->counted_quantity;
+            $snapshot = $this->snapshots[$item->id] ?? null;
+
+            if ($snapshot && $snapshot['counted_unit_id'] && $snapshot['counted_unit_quantity'] !== null) {
+                // Se muestra tal como se digitó (p. ej. 25 Kg).
+                $this->countUnit[$item->id] = $snapshot['counted_unit_id'];
+                $this->counted[$item->id] = $snapshot['counted_unit_quantity'];
+            } elseif ($snapshot) {
+                // Conteos anteriores a la unidad de conteo: quedaron en unidad base.
+                $this->countUnit[$item->id] = $item->base_unit_id;
+                $this->counted[$item->id] = $snapshot['counted_quantity'];
+            } else {
+                // Sin conteo aún: se propone la unidad usada la última vez,
+                // si sigue configurada para el producto.
+                $lastUnit = $lastUnits[$item->id] ?? null;
+                $this->countUnit[$item->id] = $lastUnit && $this->factorFor($item, $lastUnit) !== null
+                    ? $lastUnit
+                    : $item->base_unit_id;
+                $this->counted[$item->id] = null;
+            }
+        }
+    }
+
+    /**
+     * Livewire vuelve a consultar los productos en cada petición sin sus
+     * relaciones; se cargan en bloque para no hacer una consulta por producto
+     * cada vez que se digita una cantidad.
+     */
+    public function hydrate()
+    {
+        if ($this->items instanceof \Illuminate\Database\Eloquent\Collection) {
+            $this->items->loadMissing(['baseUnit', 'itemUnits.unit']);
         }
     }
 
     public function render()
     {
+        $term = self::normalize($this->search);
+
+        $visibleItems = $term === ''
+            ? $this->items
+            : collect($this->items)->filter(
+                fn ($item) => Str::contains(self::normalize($item->name . ' ' . $item->code), $term)
+            );
+
         return view('inventory.inventory-weeks.count', [
             'isClosed' => $this->week->isClosed(),
+            'visibleItems' => $visibleItems,
         ]);
+    }
+
+    /**
+     * Al cambiar la unidad de un producto ya digitado, se convierte la cifra
+     * para que siga representando la misma cantidad (25.000 Gr → 25 Kg).
+     */
+    public function updatingCountUnit($newUnitId, $itemId)
+    {
+        $item = collect($this->items)->firstWhere('id', (int) $itemId);
+        $baseQuantity = $this->countedBaseFor($itemId);
+        $newFactor = $item ? $this->factorFor($item, $newUnitId) : null;
+
+        if ($baseQuantity === null || !$newFactor) {
+            return;
+        }
+
+        $this->counted[$itemId] = round($baseQuantity / $newFactor, 4);
+    }
+
+    private static function normalize(?string $text): string
+    {
+        return Str::lower(Str::ascii(trim((string) $text)));
+    }
+
+    private function factorFor(InventoryItem $item, $unitId): ?float
+    {
+        try {
+            return $item->factorToBase((int) $unitId);
+        } catch (\InvalidArgumentException $e) {
+            return null;
+        }
+    }
+
+    /** [inventory_item_id => unit_id] del conteo más reciente que guardó unidad. */
+    private function lastUsedUnits(): array
+    {
+        return InventoryWeekCount::query()
+            ->whereNotNull('counted_unit_id')
+            ->where('inventory_week_id', '!=', $this->week->id)
+            ->orderBy('counted_at')
+            ->pluck('counted_unit_id', 'inventory_item_id')
+            ->all();
+    }
+
+    /**
+     * Cantidad contada convertida a la unidad base del producto, o null si
+     * no se ha digitado o la unidad no es válida para el producto.
+     */
+    public function countedBaseFor($itemId): ?float
+    {
+        $value = $this->counted[$itemId] ?? null;
+
+        if ($value === null || $value === '' || !is_numeric($value)) {
+            return null;
+        }
+
+        $item = collect($this->items)->firstWhere('id', (int) $itemId);
+        $factor = $item ? $this->factorFor($item, $this->countUnit[$itemId] ?? $item->base_unit_id) : null;
+
+        return $factor === null ? null : (float) $value * $factor;
+    }
+
+    private function loadSnapshots(): void
+    {
+        $this->snapshots = InventoryWeekCount::where('inventory_week_id', $this->week->id)
+            ->get()
+            ->mapWithKeys(fn (InventoryWeekCount $count) => [
+                $count->inventory_item_id => [
+                    'system_quantity' => (float) $count->system_quantity,
+                    'counted_quantity' => $count->counted_quantity,
+                    'counted_unit_id' => $count->counted_unit_id,
+                    'counted_unit_quantity' => $count->counted_unit_quantity,
+                    'unit_cost' => (float) $count->unit_cost,
+                    'counted_at' => $count->counted_at?->format('d/m/Y H:i'),
+                ],
+            ])
+            ->all();
+    }
+
+    /**
+     * Stock del sistema contra el que se compara el conteo: el congelado si el
+     * producto ya tiene conteo guardado; si no, el actual (solo mientras la
+     * semana siga abierta — en una cerrada, sin conteo no hay referencia).
+     */
+    public function systemQuantityFor($itemId): ?float
+    {
+        if (isset($this->snapshots[$itemId])) {
+            return $this->snapshots[$itemId]['system_quantity'];
+        }
+
+        if ($this->week->isClosed()) {
+            return null;
+        }
+
+        $item = collect($this->items)->firstWhere('id', (int) $itemId);
+
+        return $item ? (float) $item->stock : null;
     }
 
     public function differenceFor($itemId)
     {
         $item = collect($this->items)->firstWhere('id', (int) $itemId);
-        $countedValue = $this->counted[$itemId] ?? null;
+        $countedBase = $this->countedBaseFor($itemId);
+        $systemQuantity = $this->systemQuantityFor($itemId);
 
-        if (!$item || $countedValue === null || $countedValue === '') {
+        if (!$item || $systemQuantity === null || $countedBase === null) {
             return null;
         }
 
-        $diffQty = (float) $countedValue - (float) $item->stock;
+        $unitCost = $this->snapshots[$itemId]['unit_cost'] ?? (float) $item->average_cost;
+        $diffQty = $countedBase - $systemQuantity;
 
         return [
             'quantity' => $diffQty,
-            'value' => $diffQty * $item->average_cost,
+            'value' => $diffQty * $unitCost,
         ];
     }
 
@@ -78,11 +241,16 @@ class InventoryWeekCounts extends Component
         }
 
         foreach ($this->items as $item) {
-            $value = $this->counted[$item->id] ?? null;
+            $baseQuantity = $this->countedBaseFor($item->id);
 
-            if ($value === null || $value === '') {
+            if ($baseQuantity === null) {
                 continue;
             }
+
+            $unitFields = [
+                'counted_unit_id' => (int) ($this->countUnit[$item->id] ?? $item->base_unit_id),
+                'counted_unit_quantity' => (float) $this->counted[$item->id],
+            ];
 
             $existing = InventoryWeekCount::where('inventory_week_id', $this->week->id)
                 ->where('inventory_item_id', $item->id)
@@ -92,25 +260,34 @@ class InventoryWeekCounts extends Component
                 // No se vuelve a congelar system_quantity/unit_cost: deben quedar
                 // fijos al momento en que se contó físicamente por primera vez,
                 // sin importar qué movimientos ocurran después hasta el cierre.
-                $existing->update([
-                    'counted_quantity' => (float) $value,
-                    'counted_at' => now(),
-                    'counted_by' => Auth::id(),
-                ]);
+                // Fecha y usuario solo cambian si cambió la cantidad: volver a
+                // guardar (o cerrar la semana) no debe borrar cuándo se contó.
+                // Cambiar solo la unidad (25.000 Gr → 25 Kg) no es recontar.
+                if (abs((float) $existing->counted_quantity - $baseQuantity) > 0.0000001) {
+                    $existing->update($unitFields + [
+                        'counted_quantity' => $baseQuantity,
+                        'counted_at' => now(),
+                        'counted_by' => Auth::id(),
+                    ]);
+                } else {
+                    $existing->update($unitFields);
+                }
 
                 continue;
             }
 
-            InventoryWeekCount::create([
+            InventoryWeekCount::create($unitFields + [
                 'inventory_week_id' => $this->week->id,
                 'inventory_item_id' => $item->id,
                 'system_quantity' => $item->stock,
                 'unit_cost' => $item->average_cost,
-                'counted_quantity' => (float) $value,
+                'counted_quantity' => $baseQuantity,
                 'counted_at' => now(),
                 'counted_by' => Auth::id(),
             ]);
         }
+
+        $this->loadSnapshots();
 
         $this->dispatch('counts-saved');
     }

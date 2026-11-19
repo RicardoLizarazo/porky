@@ -11,6 +11,8 @@ class InventoryWeekCount extends Model
         'inventory_item_id',
         'system_quantity',
         'counted_quantity',
+        'counted_unit_id',
+        'counted_unit_quantity',
         'unit_cost',
         'counted_at',
         'counted_by',
@@ -19,6 +21,7 @@ class InventoryWeekCount extends Model
     protected $casts = [
         'system_quantity' => 'float',
         'counted_quantity' => 'float',
+        'counted_unit_quantity' => 'float',
         'unit_cost' => 'float',
         'counted_at' => 'datetime',
     ];
@@ -31,6 +34,11 @@ class InventoryWeekCount extends Model
     public function inventoryItem()
     {
         return $this->belongsTo(InventoryItem::class);
+    }
+
+    public function countedUnit()
+    {
+        return $this->belongsTo(Unit::class, 'counted_unit_id');
     }
 
     public function countedBy()
