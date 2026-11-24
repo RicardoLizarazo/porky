@@ -21,6 +21,9 @@
             Esta semana ya fue cerrada el {{ $week->closed_at?->format('d/m/Y H:i') }} por {{ $week->closedBy->name ?? '-' }}.
             El conteo capturado queda como referencia y no se puede modificar.
             El stock y la diferencia que se muestran son los del momento del conteo, no el stock actual.
+            @if($week->notes)
+                <div class="mt-2"><strong>Nota:</strong> {!! nl2br(e($week->notes)) !!}</div>
+            @endif
         </div>
     @endif
 

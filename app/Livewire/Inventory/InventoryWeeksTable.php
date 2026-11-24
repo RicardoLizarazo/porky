@@ -16,16 +16,24 @@ class InventoryWeeksTable extends DataTableComponent
 
     public function configure(): void
     {
+        // El orden va en builder(): setDefaultSort('start_date') no aplica
+        // porque "Semana" es una columna calculada, no un campo ordenable, y
+        // la tabla terminaba saliendo por id.
         $this->setPrimaryKey('id')
-            ->setDefaultSort('start_date', 'desc')
-            ->setPerPage(25);
+            ->setPaginationEnabled()
+            ->setPerPageAccepted([10, 25, 50])
+            ->setPerPage(10);
     }
 
     public function columns(): array
     {
         return [
             Column::make("Semana")
-                ->label(fn($row) => $row->start_date->format('d/m/Y') . ' — ' . $row->end_date->format('d/m/Y')),
+                ->label(fn($row) => $row->start_date->format('d/m/Y') . ' — ' . $row->end_date->format('d/m/Y')
+                    . (now()->between($row->start_date->copy()->startOfDay(), $row->end_date->copy()->endOfDay())
+                        ? ' <span class="badge badge-info">Actual</span>'
+                        : ''))
+                ->html(),
 
             Column::make("Estado", "status")
                 ->format(fn($value) =>
@@ -69,6 +77,7 @@ class InventoryWeeksTable extends DataTableComponent
                     ->whereNotNull('counted_quantity'),
                 'difference_value'
             )
-            ->with('closedBy');
+            ->with('closedBy')
+            ->orderByDesc('inventory_weeks.start_date');
     }
 }
