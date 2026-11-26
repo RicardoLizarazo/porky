@@ -6,6 +6,7 @@
     <livewire:pos-order
         :order="$order"
     />
+    <livewire:picada-builder />
 @stop
 
 @section('css')

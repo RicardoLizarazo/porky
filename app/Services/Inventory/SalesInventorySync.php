@@ -46,8 +46,13 @@ class SalesInventorySync
             }
 
             // Plato preparado con ficha técnica: cada ingrediente se descuenta
-            // proporcional a la cantidad vendida.
-            $recipe = $product->recipeIngredients()->with('inventoryItem.itemUnits')->get();
+            // proporcional a la cantidad vendida. Una picada modificada descuenta
+            // el contenido con el que se armó, no el de la ficha.
+            $recipe = $detail->components()->with('inventoryItem.itemUnits')->get();
+
+            if ($recipe->isEmpty()) {
+                $recipe = $product->recipeIngredients()->with('inventoryItem.itemUnits')->get();
+            }
 
             if ($recipe->isEmpty()) {
                 if ($delta > 0) {
@@ -60,6 +65,20 @@ class SalesInventorySync
 
             DB::transaction(function () use ($recipe, $detail, $delta, &$hasInvalidUnit) {
                 foreach ($recipe as $line) {
+                    // Valor cambiado en el POS: los gramos salen del valor vendido.
+                    $valueQuantity = $this->valueRuleQuantity($detail, $line->inventory_item_id);
+
+                    if ($valueQuantity !== null) {
+                        $this->applyDiffForReference(
+                            $line->inventory_item_id,
+                            OrderDetail::class,
+                            $detail->id,
+                            -$valueQuantity * $detail->quantity
+                        );
+
+                        continue;
+                    }
+
                     // Una unidad sin configurar sólo deja por fuera su ingrediente:
                     // los demás se descuentan y el caso queda en Pendientes.
                     try {
@@ -68,7 +87,7 @@ class SalesInventorySync
                         $hasInvalidUnit = true;
 
                         Log::warning('SalesInventorySync: ficha técnica con unidad sin configurar', [
-                            'product_id' => $line->product_id,
+                            'product_id' => $detail->product_id,
                             'inventory_item_id' => $line->inventory_item_id,
                             'unit_id' => $line->unit_id,
                         ]);
@@ -90,6 +109,68 @@ class SalesInventorySync
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * Al cambiar el valor de una línea, deja el insumo con regla de valor
+     * (config inventory.value_rules) descontado según el valor nuevo; si volvió
+     * al precio normal, según la ficha técnica. Sólo aplica la diferencia.
+     */
+    public function syncManualPrice(OrderDetail $detail): void
+    {
+        try {
+            $rule = config("inventory.value_rules.{$detail->product_id}");
+
+            // Lo que nunca se descontó (pedido anterior al inventario) sigue igual.
+            if (!$rule || !$this->hasSaleMovements(OrderDetail::class, $detail->id)) {
+                return;
+            }
+
+            $itemId = $rule['inventory_item_id'];
+            $perUnit = $this->valueRuleQuantity($detail, $itemId);
+
+            if ($perUnit === null) {
+                $lines = $detail->product?->recipeIngredients()
+                    ->where('inventory_item_id', $itemId)
+                    ->with('inventoryItem.itemUnits')
+                    ->get();
+
+                if (!$lines || $lines->isEmpty()) {
+                    return;
+                }
+
+                $perUnit = $lines->sum(fn ($line) => $line->quantity * $line->inventoryItem->factorToBase($line->unit_id));
+            }
+
+            DB::transaction(fn () => $this->applyDiffForReference(
+                $itemId,
+                OrderDetail::class,
+                $detail->id,
+                -$perUnit * $detail->quantity
+            ));
+        } catch (\Throwable $e) {
+            Log::error('SalesInventorySync::syncManualPrice falló', [
+                'order_detail_id' => $detail->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Cantidad por unidad vendida (unidad base) según el valor cambiado, o null
+     * si no aplica: sin regla, valor sin cambiar o cortesía (valor 0).
+     */
+    private function valueRuleQuantity(OrderDetail $detail, int $itemId): ?float
+    {
+        $rule = config("inventory.value_rules.{$detail->product_id}");
+        $value = (float) $detail->manual_price;
+
+        if (!$rule || $rule['inventory_item_id'] !== $itemId || $value <= 0
+            || abs($value - (float) $detail->price) < 0.01) {
+            return null;
+        }
+
+        return $value * $rule['quantity'] / $rule['value'];
     }
 
     /**

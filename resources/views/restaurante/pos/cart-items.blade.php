@@ -47,6 +47,20 @@
                     </div>
                 @endif
 
+                {{-- PICADA A LA MEDIDA --}}
+                @foreach($item['modification_lines'] ?? [] as $change)
+                    <div class="picada-changes">
+                        <i class="fas fa-exchange-alt mr-1"></i>{{ $change }}
+                    </div>
+                @endforeach
+
+                @if(($item['product']['is_picada'] ?? false) && !$sentToKitchen && !$item['sent_to_kitchen'])
+                    <button type="button" class="btn-armar-picada" wire:click="customizePicada({{ $item['id'] }})">
+                        <i class="fas fa-utensils"></i>
+                        {{ empty($item['modification_lines']) ? 'Armar picada' : 'Cambiar contenido' }}
+                    </button>
+                @endif
+
                 {{-- NOTA PARA COCINA (texto libre del mesero) --}}
                 <div class="mt-2">
                     <small class="text-muted d-block mb-1">

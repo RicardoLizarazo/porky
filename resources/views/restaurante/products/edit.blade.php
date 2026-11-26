@@ -245,6 +245,21 @@
                                 </small>
                             </div>
                         </div>
+
+                        <div class="col-md-4">
+                            <div class="custom-control custom-switch">
+                                <input type="checkbox"
+                                       class="custom-control-input"
+                                       id="is_picada_edit"
+                                       wire:model.defer="is_picada">
+                                <label class="custom-control-label" for="is_picada_edit">
+                                    Se puede armar (picada)
+                                </label>
+                                <small class="form-text text-muted">
+                                    Al tomar el pedido se podrá cambiar su contenido. Requiere ficha técnica.
+                                </small>
+                            </div>
+                        </div>
                     
                     </div>
 

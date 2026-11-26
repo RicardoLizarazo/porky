@@ -30,14 +30,14 @@ class OrderController extends Controller
 
     public function ticket(Order $order)
     {
-        $order->load(['customer','details']);
+        $order->load(['customer','details.components.unit']);
 
         return view('orders.ticket', compact('order'));
     }
 
     public function tableTicket(Order $order)
     {
-        $order->load(['details', 'diningTable.waiter', 'floor', 'user']);
+        $order->load(['details.components.unit', 'diningTable.waiter', 'floor', 'user']);
 
         return view('orders.ticket-table', compact('order'));
     }

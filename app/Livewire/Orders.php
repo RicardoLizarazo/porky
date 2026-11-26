@@ -13,6 +13,7 @@ use App\Models\StatusOrder;
 use App\Models\User;
 use App\Models\KitchenOrderDetail;
 use App\Services\Inventory\SalesInventorySync;
+use App\Services\Picadas\PicadaComposer;
 use Livewire\Attributes\On;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -131,7 +132,7 @@ class Orders extends Component
     {
         $order = Order::with([
             'customer.defaultAddress',
-            'details',
+            'details.components.unit',
             'status',
             'type',
             'delivery',
@@ -172,6 +173,8 @@ class Orders extends Component
                 'price' => $item->price,
                 'subtotal' => $item->subtotal,
                 'comment' => $item->comment,
+                'base_price' => $item->base_price,
+                'modifications' => $item->modification_lines,
             ];
         })->toArray();
         
@@ -231,7 +234,7 @@ class Orders extends Component
     #[On('edit-order')]
     public function editOrder($id)
     {
-        $order = Order::with('details')->findOrFail($id);
+        $order = Order::with('details.components.unit')->findOrFail($id);
 
         $this->order_id = $order->id;
         $this->customer_id = $order->customer_id;
@@ -247,15 +250,23 @@ class Orders extends Component
         $productIds = $order->details->pluck('product_id')->toArray();
         $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
 
+        // Una entrada por línea del pedido: puede haber varias del mismo
+        // producto (picadas armadas distinto).
         $items = [];
         foreach ($order->details as $detail) {
             $product = $products[$detail->product_id] ?? null;
-            $items[$detail->product_id] = [
+            $items['d' . $detail->id] = [
+                'detail_id'      => $detail->id,
                 'product_id'     => $detail->product_id,
                 'name'           => $detail->product_name,
-                'price'          => $detail->price,
+                'price'          => (float) ($detail->manual_price ?? $detail->price),
                 'packaging_cost' => $product?->packaging_cost ?? 0,
                 'qty'            => $detail->quantity,
+                'is_picada'      => (bool) $product?->is_picada && !$detail->sent_to_kitchen,
+                'selection'      => $detail->components->isNotEmpty()
+                    ? (new PicadaComposer())->selectionFrom($detail)
+                    : null,
+                'modifications'  => $detail->modification_lines,
             ];
         }
 
@@ -320,48 +331,122 @@ class Orders extends Component
     {
         $product = Product::findOrFail($productId);
 
+        // Se suma a la línea normal del producto; nunca a una picada armada
+        $key = collect($this->items)->search(
+            fn ($item) => (int) $item['product_id'] === (int) $product->id && empty($item['selection'])
+        );
+
         $items = $this->items;
 
-        if (isset($items[$productId])) {
-            $items[$productId]['qty']++;
+        if ($key !== false) {
+            $items[$key]['qty']++;
         } else {
-            $items[$productId] = [
-                'product_id'     => $product->id,
-                'name'           => $product->name,
-                'price'          => (float) $product->price,
-                'packaging_cost' => (float) ($product->packaging_cost ?? 0),
-                'qty'            => 1,
-            ];
+            $items['n' . uniqid()] = $this->newItem($product);
         }
 
         $this->items = $items;
         $this->calculateTotals();
     }
 
-    public function removeItem($productId)
+    private function newItem(Product $product): array
+    {
+        return [
+            'detail_id'      => null,
+            'product_id'     => $product->id,
+            'name'           => $product->name,
+            'price'          => (float) $product->price,
+            'packaging_cost' => (float) ($product->packaging_cost ?? 0),
+            'qty'            => 1,
+            'is_picada'      => $product->is_picada,
+            'selection'      => null,
+            'modifications'  => [],
+        ];
+    }
+
+    public function removeItem($key)
     {
         $items = $this->items;
-        
-        if (isset($items[$productId])) {
-            unset($items[$productId]);
+
+        if (isset($items[$key])) {
+            unset($items[$key]);
         }
-        
+
         $this->items = $items;
         $this->calculateTotals();
     }
 
-    public function updateQty($productId, $qty)
+    public function updateQty($key, $qty)
     {
         $items = $this->items;
 
         if ($qty <= 0) {
-            unset($items[$productId]);
+            unset($items[$key]);
         } else {
             // Asegurar que se mantienen todas las propiedades del item
-            if (isset($items[$productId])) {
-                $items[$productId]['qty'] = (int) $qty;
+            if (isset($items[$key])) {
+                $items[$key]['qty'] = (int) $qty;
             }
         }
+
+        $this->items = $items;
+        $this->calculateTotals();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PICADAS A LA MEDIDA
+    |--------------------------------------------------------------------------
+    */
+
+    public function customizePicada($key)
+    {
+        $item = $this->items[$key] ?? null;
+
+        if (!$item) {
+            return;
+        }
+
+        $this->dispatch(
+            'abrir-picada',
+            productId: $item['product_id'],
+            ref: (string) $key,
+            selection: $item['selection'] ?? [],
+            notice: $item['qty'] > 1
+                ? "Hay {$item['qty']} iguales: el cambio se aplica a una sola."
+                : null,
+        );
+    }
+
+    #[On('picada-armada')]
+    public function savePicada($productId, $ref, $selection)
+    {
+        $items = $this->items;
+
+        if ($ref === null || !isset($items[$ref])) {
+            return;
+        }
+
+        $product = Product::findOrFail($items[$ref]['product_id']);
+
+        try {
+            $result = (new PicadaComposer())->calculateOrFail($product, (array) $selection);
+        } catch (\InvalidArgumentException $e) {
+            $this->dispatch('picada-error', message: $e->getMessage());
+            return;
+        }
+
+        $key = $ref;
+
+        if ($items[$ref]['qty'] > 1) {
+            $items[$ref]['qty']--;
+            $key = 'n' . uniqid();
+            $items[$key] = $this->newItem($product);
+        }
+
+        $items[$key]['price'] = $result['price'];
+        $items[$key]['selection'] = $result['changed'] ? $result['selection'] : null;
+        $items[$key]['modifications'] = $result['changed'] ? $result['modifications'] : [];
+        $items[$key]['recompose'] = true;
 
         $this->items = $items;
         $this->calculateTotals();
@@ -417,13 +502,15 @@ class Orders extends Component
         ]);
 
         foreach ($this->items as $item) {
-            $order->details()->create([
+            $detail = $order->details()->create([
                 'product_id'   => $item['product_id'],
                 'product_name' => $item['name'],
                 'price'        => $item['price'],
                 'quantity'     => $item['qty'],
                 'subtotal'     => $item['price'] * $item['qty'],
             ]);
+
+            $this->storePicada($detail, $item);
         }
 
         $this->dispatch('store');
@@ -435,6 +522,21 @@ class Orders extends Component
     | ACTUALIZAR PEDIDO
     |--------------------------------------------------------------------------
     */
+
+    /** Guarda la composición de una picada armada o cambiada en esta edición. */
+    private function storePicada(OrderDetail $detail, array $item): void
+    {
+        if (empty($item['recompose'])) {
+            return;
+        }
+
+        $composer = new PicadaComposer();
+
+        $composer->store(
+            $detail,
+            $composer->calculateOrFail($detail->product, $item['selection'] ?? [])
+        );
+    }
 
     public function update()
     {
@@ -469,27 +571,62 @@ class Orders extends Component
 
             $hadDomicilioPackaging = $sync->hasSaleMovements(Order::class, $order->id);
 
-            // Eliminar detalles existentes, reponiendo lo que habían descontado
+            // Reponer lo que habían descontado y eliminar las líneas quitadas.
+            // Las que siguen se conservan: guardan el contenido de la picada y
+            // su relación con cocina.
+            $keptIds = collect($this->items)->pluck('detail_id')->filter()->all();
+            $discountedIds = [];
+
             foreach ($previousDetails as $detail) {
+                if ($sync->hasSaleMovements(OrderDetail::class, $detail->id)) {
+                    $discountedIds[] = $detail->id;
+                }
+
                 $sync->reverseAllForReference(OrderDetail::class, $detail->id);
+
+                if (!in_array($detail->id, $keptIds)) {
+                    $detail->delete();
+                }
             }
 
-            $order->details()->delete();
-
-            // Crear nuevos detalles y descontar sus cantidades
+            // Guardar las líneas y descontar sus cantidades
             foreach ($this->items as $item) {
-                $detail = $order->details()->create([
-                    'product_id'   => $item['product_id'],
-                    'product_name' => $item['name'],
-                    'price'        => $item['price'],
-                    'quantity'     => $item['qty'],
-                    'subtotal'     => $item['price'] * $item['qty'],
-                ]);
+                $detail = $item['detail_id'] ? $previousDetails->firstWhere('id', $item['detail_id']) : null;
 
-                $units = (int) $item['qty'] - ($neverDiscounted[$item['product_id']] ?? 0);
+                if ($detail) {
+                    $unitPrice = $detail->manual_price ?? $detail->price;
+
+                    $detail->update([
+                        'quantity' => $item['qty'],
+                        'subtotal' => $unitPrice * $item['qty'],
+                    ]);
+                } else {
+                    $detail = $order->details()->create([
+                        'product_id'   => $item['product_id'],
+                        'product_name' => $item['name'],
+                        'price'        => $item['price'],
+                        'quantity'     => $item['qty'],
+                        'subtotal'     => $item['price'] * $item['qty'],
+                    ]);
+                }
+
+                $this->storePicada($detail, $item);
+
+                $units = (int) $item['qty'];
+
+                if (!in_array($detail->id, $discountedIds)) {
+                    $notDiscounted = min($units, $neverDiscounted[$item['product_id']] ?? 0);
+                    $neverDiscounted[$item['product_id']] = ($neverDiscounted[$item['product_id']] ?? 0) - $notDiscounted;
+                    $units -= $notDiscounted;
+                }
 
                 if ($units > 0) {
                     $sync->adjustProductStock($detail, $units);
+                }
+
+                if (preg_match('/EMPAQUE=(\d+)/', $detail->comment ?? '', $matches)
+                    && in_array($detail->id, $discountedIds)) {
+                    $sync->syncLinePackaging($detail, min((int) $matches[1], (int) $item['qty']));
                 }
             }
 

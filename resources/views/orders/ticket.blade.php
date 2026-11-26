@@ -153,6 +153,10 @@ strong {
         {{ $item->product_name }}
     </div>
 
+    @foreach($item->modification_lines as $change)
+        <div class="small">&nbsp;* {{ $change }}</div>
+    @endforeach
+
     <div class="row">
         <span>
             {{ $item->quantity }} x {{ number_format($item->price) }}

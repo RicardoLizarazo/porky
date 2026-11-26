@@ -131,6 +131,7 @@ Route::middleware(['auth'])->group(function () {
     })->name('pos.show');
 
     Route::get('/product-rules', fn() => view('livewire.product-rules'))->name('product-rules');
+    Route::get('/picada-components', fn() => view('livewire.picada-components'))->name('picada-components');
 
     //POS
     Route::get('/cash/open', fn() => view('livewire.cash.open'))->name('cash.open');

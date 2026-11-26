@@ -19,6 +19,7 @@ class Product extends Model
         'image',
         'packaging_cost',
         'allow_manual_price',
+        'is_picada',
         'is_visible',
         'is_active',
     ];
@@ -27,6 +28,7 @@ class Product extends Model
         'price' => 'float',
         'packaging_cost' => 'float',
         'allow_manual_price' => 'boolean',
+        'is_picada' => 'boolean',
         'is_visible' => 'boolean',
         'is_active' => 'boolean',
     ];
@@ -209,6 +211,7 @@ class Product extends Model
             'products.image',
             'products.packaging_cost',
             'products.allow_manual_price',
+            'products.is_picada',
             'products.is_visible',
             'products.is_active',
             'products.created_at',

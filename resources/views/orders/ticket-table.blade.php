@@ -86,6 +86,9 @@ strong { font-weight: bold; }
 {{-- PRODUCTOS --}}
 @foreach($order->details as $item)
     <div>{{ $item->product_name }}</div>
+    @foreach($item->modification_lines as $change)
+        <div style="font-size:10px;">&nbsp;* {{ $change }}</div>
+    @endforeach
     <div class="row">
         <span>{{ $item->quantity }} x {{ number_format($item->price) }}</span>
         <span>${{ number_format($item->subtotal) }}</span>

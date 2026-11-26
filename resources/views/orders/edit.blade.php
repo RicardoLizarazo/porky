@@ -1,4 +1,5 @@
-<div class="modal fade" id="modal-edit" tabindex="-1" wire:ignore.self>
+{{-- data-focus="false": permite escribir en el armador de picadas, que se abre encima --}}
+<div class="modal fade" id="modal-edit" tabindex="-1" data-focus="false" wire:ignore.self>
     <div class="modal-dialog modal-xl modal-dialog-centered">
         <div class="modal-content">
 
@@ -163,15 +164,24 @@
                                 </div>
                                 <div class="card-body">
 
-                                    @forelse($items as $item)
-                                        <div class="d-flex justify-content-between align-items-center mb-2">
+                                    @forelse($items as $key => $item)
+                                        <div class="d-flex justify-content-between align-items-center mb-2" wire:key="order-item-{{ $key }}">
                                             <div>
                                                 <small>{{ $item['name'] }}</small><br>
+                                                @foreach($item['modifications'] ?? [] as $change)
+                                                    <div class="picada-changes">{{ $change }}</div>
+                                                @endforeach
+                                                @if($item['is_picada'] ?? false)
+                                                    <button type="button" class="btn-armar-picada mb-1" wire:click="customizePicada('{{ $key }}')">
+                                                        <i class="fas fa-utensils"></i>
+                                                        {{ empty($item['modifications']) ? 'Armar picada' : 'Cambiar contenido' }}
+                                                    </button>
+                                                @endif
                                                 <input type="number"
                                                     min="1"
                                                     class="form-control form-control-sm"
                                                     style="width:70px"
-                                                    wire:change="updateQty({{ $item['product_id'] }}, $event.target.value)"
+                                                    wire:change="updateQty('{{ $key }}', $event.target.value)"
                                                     value="{{ $item['qty'] }}">
                                             </div>
 
@@ -187,7 +197,7 @@
                                                     </small>
                                                 @endif
                                                 <button type="button"
-                                                        wire:click="removeItem({{ $item['product_id'] }})"
+                                                        wire:click="removeItem('{{ $key }}')"
                                                         class="btn btn-sm btn-danger">
                                                     <i class="fas fa-times"></i>
                                                 </button>

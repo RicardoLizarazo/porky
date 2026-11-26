@@ -162,6 +162,16 @@
                                     </button>
                                 </div>
 
+                                @if($product->is_picada)
+                                    <button
+                                        type="button"
+                                        class="btn-armar-picada w-100 justify-content-center"
+                                        wire:click="$dispatch('abrir-picada', { productId: {{ $product->id }} })"
+                                    >
+                                        <i class="fas fa-utensils"></i> Armar
+                                    </button>
+                                @endif
+
                             </div>
 
                         </div>

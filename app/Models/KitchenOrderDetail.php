@@ -25,6 +25,20 @@ class KitchenOrderDetail extends Model
     ];
 
 
+    /** Cambios de una picada armada (token PICADA=[...] del comment). */
+    public function getPicadaChangesAttribute(): array
+    {
+        return preg_match('/PICADA=\[(.*?)\]/s', $this->comment ?? '', $m)
+            ? explode('; ', $m[1])
+            : [];
+    }
+
+    /** El comment sin los cambios de la picada. */
+    public function getPlainCommentAttribute(): string
+    {
+        return trim(preg_replace('/PICADA=\[.*?\]\|?/s', '', $this->comment ?? ''));
+    }
+
     public function kitchenOrder()
     {
         return $this->belongsTo(

@@ -49,6 +49,10 @@ class Products extends Component
     #[Validate('boolean')]
     public $allow_manual_price = false;
 
+    // Se puede armar a la medida al tomar el pedido (requiere ficha técnica)
+    #[Validate('boolean')]
+    public $is_picada = false;
+
     // Producto de inventario (tipo "reventa") que se descuenta solo al
     // vender este producto, ej. cerveza/gaseosa. Opcional.
     #[Validate('nullable|exists:inventory_items,id')]
@@ -124,6 +128,7 @@ class Products extends Component
             'is_visible',
             'is_active',
             'allow_manual_price',
+            'is_picada',
             'inventory_item_id',
             'image',
             'image_preview'
@@ -134,6 +139,7 @@ class Products extends Component
         $this->is_visible = true;
         $this->is_active = true;
         $this->allow_manual_price = false;
+        $this->is_picada = false;
 
         $this->resetValidation();
     }
@@ -164,6 +170,7 @@ class Products extends Component
             'description' => $this->description,
             'packaging_cost' => $this->packaging_cost ?? 0,
             'allow_manual_price' => $this->allow_manual_price,
+            'is_picada' => $this->is_picada,
             'is_visible' => $this->is_visible,
             'is_active' => $this->is_active,
             'image' => $imagePath,
@@ -193,6 +200,7 @@ class Products extends Component
         $this->description = $product->description;
         $this->packaging_cost = $product->packaging_cost;
         $this->allow_manual_price = $product->allow_manual_price;
+        $this->is_picada = $product->is_picada;
         $this->is_visible = $product->is_visible;
         $this->is_active = $product->is_active;
         $this->inventory_item_id = $product->inventory_item_id;
@@ -223,6 +231,7 @@ class Products extends Component
             'description' => $this->description,
             'packaging_cost' => $this->packaging_cost ?? 0,
             'allow_manual_price' => $this->allow_manual_price,
+            'is_picada' => $this->is_picada,
             'is_visible' => $this->is_visible,
             'is_active' => $this->is_active,
             'image' => $imagePath,

@@ -15,7 +15,8 @@
 @stop
 
 @section('content')
-    <livewire:orders></livewire:orders>           
+    <livewire:orders></livewire:orders>
+    <livewire:picada-builder />
 @stop
 
 @section('footer')

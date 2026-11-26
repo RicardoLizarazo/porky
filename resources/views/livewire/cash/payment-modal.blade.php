@@ -185,6 +185,11 @@
 
                                         {{ $detail->product_name }}
 
+                                        @foreach($detail->modification_lines as $change)
+                                            <br>
+                                            <small class="text-danger">{{ $change }}</small>
+                                        @endforeach
+
                                         @if($detail->manual_price)
 
                                             <br>

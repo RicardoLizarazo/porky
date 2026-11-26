@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\Order;
 use App\Models\OrderDetail;
 use App\Services\Inventory\SalesInventorySync;
+use App\Services\Picadas\PicadaComposer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\On;
@@ -60,8 +61,96 @@ class Cart extends Component
         $this->dispatch('cart-closed');
     }
 
+    /*
+    |--------------------------------------------------------------------------
+    | PICADAS A LA MEDIDA (sólo personal, no clientes)
+    |--------------------------------------------------------------------------
+    | Las picadas modificadas usan una llave propia ("p-xxxx") en el carrito,
+    | para no mezclarse con las normales, que van por id de producto.
+    */
+
+    private function isStaff(): bool
+    {
+        return Auth::guard('web')->check() && !Auth::guard('customer')->check();
+    }
+
+    public function customizePicada($key)
+    {
+        $item = $this->cart[$key] ?? null;
+
+        if (!$item || !$this->isStaff()) {
+            return;
+        }
+
+        $this->dispatch(
+            'abrir-picada',
+            productId: $item['id'],
+            ref: (string) $key,
+            selection: $item['selection'] ?? [],
+            notice: $item['quantity'] > 1
+                ? "Hay {$item['quantity']} iguales: el cambio se aplica a una sola."
+                : null,
+        );
+    }
+
+    #[On('picada-armada')]
+    public function savePicada($productId, $ref, $selection)
+    {
+        if (!$this->isStaff()) {
+            return;
+        }
+
+        // Al cambiar una línea existente el producto es el de esa línea
+        $item = $ref === null ? null : ($this->cart[$ref] ?? null);
+        $product = Product::findOrFail($item['id'] ?? $productId);
+
+        try {
+            $result = (new PicadaComposer())->calculateOrFail($product, (array) $selection);
+        } catch (\InvalidArgumentException $e) {
+            $this->dispatch('picada-error', message: $e->getMessage());
+            return;
+        }
+
+        if ($item) {
+            $this->cart[$ref]['quantity']--;
+
+            if ($this->cart[$ref]['quantity'] <= 0) {
+                unset($this->cart[$ref]);
+            }
+        }
+
+        // Sin cambios: vuelve a ser la picada normal
+        if (!$result['changed']) {
+            $this->add($product->id);
+            return;
+        }
+
+        $this->cart['p-' . uniqid()] = [
+            'id' => $product->id,
+            'name' => $product->name,
+            'price' => $result['price'],
+            'base_price' => $result['base_price'],
+            'quantity' => 1,
+            'image' => $product->image,
+            'packaging_cost' => $product->packaging_cost ?? 0,
+            'is_picada' => true,
+            'selection' => $result['selection'],
+            'modifications' => $result['modifications'],
+        ];
+
+        $this->sync();
+        $this->dispatch('product-added-toast', name: $product->name . ' armada');
+    }
+
     public function add($id)
     {
+        // "+" sobre una picada ya armada: otra igual
+        if (isset($this->cart[$id]['selection'])) {
+            $this->cart[$id]['quantity']++;
+            $this->sync();
+            return;
+        }
+
         $product = Product::findOrFail($id);
 
         if (isset($this->cart[$id])) {
@@ -73,7 +162,8 @@ class Cart extends Component
                 'price' => $product->price,
                 'quantity' => 1,
                 'image' => $product->image,
-                'packaging_cost' => $product->packaging_cost ?? 0
+                'packaging_cost' => $product->packaging_cost ?? 0,
+                'is_picada' => $product->is_picada,
             ];
         }
 
@@ -174,6 +264,23 @@ class Cart extends Component
                     throw new \Exception('El carrito estÃ¡ vacÃ­o');
                 }
 
+                // El valor de las picadas armadas se recalcula al guardar
+                $composer = new PicadaComposer();
+                $picadas = [];
+
+                foreach ($this->cart as $key => $item) {
+                    if (empty($item['selection'])) {
+                        continue;
+                    }
+
+                    if (!$this->isStaff()) {
+                        throw new \Exception('No se puede modificar el contenido de la picada');
+                    }
+
+                    $picadas[$key] = $composer->calculateOrFail(Product::findOrFail($item['id']), $item['selection']);
+                    $this->cart[$key]['price'] = $picadas[$key]['price'];
+                }
+
                 $totalItems = collect($this->cart)->sum('quantity');
 
                 $subtotal = collect($this->cart)
@@ -210,7 +317,7 @@ class Cart extends Component
                     'ordered_at'     => now(),
                 ]);
 
-                foreach ($this->cart as $item) {
+                foreach ($this->cart as $key => $item) {
                     $detail = OrderDetail::create([
                         'order_id'     => $order->id,
                         'product_id'   => $item['id'],
@@ -219,6 +326,10 @@ class Cart extends Component
                         'price'        => $item['price'],
                         'subtotal'     => $item['price'] * $item['quantity'],
                     ]);
+
+                    if (isset($picadas[$key])) {
+                        $composer->store($detail, $picadas[$key]);
+                    }
 
                     (new SalesInventorySync())->adjustProductStock($detail, (int) $item['quantity']);
                 }

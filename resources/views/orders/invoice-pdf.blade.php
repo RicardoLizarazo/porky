@@ -71,7 +71,12 @@
     <tbody>
         @foreach($order->details as $item)
             <tr>
-                <td>{{ $item->product_name }}</td>
+                <td>
+                    {{ $item->product_name }}
+                    @foreach($item->modification_lines as $change)
+                        <br><small>* {{ $change }}</small>
+                    @endforeach
+                </td>
                 <td class="right">{{ $item->quantity }}</td>
                 <td class="right">
                     ${{ number_format($item->subtotal, 0, ',', '.') }}

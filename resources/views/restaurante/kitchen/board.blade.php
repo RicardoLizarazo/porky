@@ -205,6 +205,13 @@
             font-size: .95rem;
         }
     
+        .kitchen-tv .picada-box {
+            background: #4a0d0d;
+            border-color: #ff5252;
+            color: #fff;
+            font-weight: 700;
+        }
+
         .kitchen-tv .empty-state {
             text-align: center;
             padding: 90px 20px;
@@ -406,11 +413,11 @@
                                         // ajustado (media porción, ej. Chunchullo/Rellena) de
                                         // la observación libre del mesero.
                                         $adjustedPrice = null;
-                                        $displayComment = $item->comment;
+                                        $displayComment = $item->plain_comment;
  
                                         if (preg_match('/PRECIO_AJUSTADO=(\d+)\|?/', $item->comment ?? '', $m)) {
                                             $adjustedPrice = (int) $m[1];
-                                            $displayComment = trim(str_replace($m[0], '', $item->comment));
+                                            $displayComment = trim(str_replace($m[0], '', $displayComment));
                                         }
                                     @endphp
  
@@ -430,6 +437,15 @@
                                         @endif
                                     </div>
  
+                                    @if($item->picada_changes)
+                                        <div class="comment-box compact picada-box">
+                                            <strong><i class="fas fa-exchange-alt"></i> PICADA MODIFICADA:</strong>
+                                            @foreach($item->picada_changes as $change)
+                                                <div>• {{ $change }}</div>
+                                            @endforeach
+                                        </div>
+                                    @endif
+
                                     @if($displayComment)
                                         <div class="comment-box compact">
                                             <strong><i class="fas fa-exclamation-triangle"></i> Observación:</strong>
