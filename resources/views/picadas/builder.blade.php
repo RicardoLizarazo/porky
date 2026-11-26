@@ -54,7 +54,7 @@
 
                                 @if($line['locked'])
                                     <span class="picada-locked">
-                                        <i class="fas fa-lock mr-1"></i>Sin valor configurado
+                                        <i class="fas fa-lock mr-1"></i>{{ $line['fixed'] ? 'No se cambia' : 'Sin valor configurado' }}
                                     </span>
                                 @elseif($isRemoved)
                                     <button type="button" class="picada-btn-restore" wire:click="restoreComponent({{ $itemId }})">

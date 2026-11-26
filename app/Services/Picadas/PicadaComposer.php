@@ -41,10 +41,14 @@ class PicadaComposer
     /**
      * Componentes disponibles para un producto, por inventory_item_id: los de
      * su ficha técnica y los demás componentes activos (con base 0).
+     *
+     * Un componente inactivo es "fijo": tiene valor (cuenta en la revisión de
+     * precios) pero en la picada no se quita, no se cambia ni se ofrece como
+     * reemplazo (p. ej. el hueso de cerdo).
      */
     public function catalog(Product $product): array
     {
-        $components = PicadaComponent::active()
+        $components = PicadaComponent::query()
             ->with('inventoryItem.itemUnits', 'unit')
             ->orderBy('name')
             ->get()
@@ -68,10 +72,10 @@ class PicadaComposer
             // el componente se muestra, pero no se puede modificar.
             $catalog[$line->inventory_item_id] = $base === null
                 ? $this->entry($line->inventoryItem->name, $line->unit, $line->quantity, null, 1)
-                : $this->entry($component->name, $component->unit, $base, $component->unit_value, $component->step);
+                : $this->entry($component->name, $component->unit, $base, $component->unit_value, $component->step, !$component->is_active);
         }
 
-        foreach ($components as $itemId => $component) {
+        foreach ($components->where('is_active', true) as $itemId => $component) {
             $catalog[$itemId] ??= $this->entry($component->name, $component->unit, 0, $component->unit_value, $component->step);
         }
 
@@ -402,7 +406,7 @@ class PicadaComposer
         };
     }
 
-    private function entry(string $name, $unit, float $base, ?float $unitValue, float $step): array
+    private function entry(string $name, $unit, float $base, ?float $unitValue, float $step, bool $fixed = false): array
     {
         $hasValue = $unitValue !== null && $unitValue > 0;
 
@@ -413,7 +417,8 @@ class PicadaComposer
             'base' => round($base, 4),
             'unit_value' => $hasValue ? $unitValue : null,
             'step' => $step > 0 ? $step : 1,
-            'locked' => !$hasValue,
+            'locked' => !$hasValue || $fixed,
+            'fixed' => $hasValue && $fixed,
         ];
     }
 

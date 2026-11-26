@@ -238,7 +238,8 @@ class PicadaComponents extends Component
                     'name' => $product->name,
                     'price' => $product->price,
                     'sum' => $lines->sum(fn ($l) => $l['base'] * (float) $l['unit_value']),
-                    'without_value' => $lines->where('locked', true)->map(fn ($l) => $l['name'])->all(),
+                    'without_value' => $lines->where('locked', true)->where('fixed', false)->map(fn ($l) => $l['name'])->all(),
+                    'fixed' => $lines->where('fixed', true)->pluck('name')->implode(', '),
                     'has_recipe' => $lines->isNotEmpty(),
                 ];
             });

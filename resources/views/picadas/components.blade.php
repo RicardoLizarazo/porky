@@ -50,7 +50,7 @@
                             <td class="text-right">{{ PicadaComposer::byValue($unit) ? PicadaComposer::formatMoney(PicadaComposer::VALUE_STEP) : PicadaComposer::formatQuantity($component->step, $unit) }}</td>
                             <td>
                                 <span class="badge badge-{{ $component->is_active ? 'success' : 'secondary' }}">
-                                    {{ $component->is_active ? 'Activo' : 'Inactivo' }}
+                                    {{ $component->is_active ? 'Se puede cambiar' : 'Fijo: no se cambia' }}
                                 </span>
                             </td>
                             <td class="text-right text-nowrap">
@@ -59,7 +59,7 @@
                                         <i class="fas fa-edit"></i>
                                     </button>
                                     <button type="button" class="btn btn-cef btn-secondary" wire:click="toggle({{ $component->id }})"
-                                            title="{{ $component->is_active ? 'Desactivar' : 'Activar' }}">
+                                            title="{{ $component->is_active ? 'Dejar fijo (no se cambia)' : 'Permitir cambiarlo' }}">
                                         <i class="fas fa-power-off"></i>
                                     </button>
                                 @endcan
@@ -120,6 +120,9 @@
                                             <span class="badge badge-warning">{{ $itemName }}</span>
                                         @endcan
                                     @endforeach
+                                @endif
+                                @if($picada['has_recipe'] && $picada['fixed'])
+                                    <small class="d-block text-muted"><i class="fas fa-lock mr-1"></i>No se cambia: {{ $picada['fixed'] }}</small>
                                 @endif
                             </td>
                         </tr>
@@ -188,11 +191,12 @@
                                 @error('step') <span class="invalid-feedback">{{ $message }}</span> @enderror
                             </div>
                             <div class="form-group col-6">
-                                <label class="d-block">Estado</label>
+                                <label class="d-block">En el armador</label>
                                 <div class="custom-control custom-switch">
                                     <input type="checkbox" class="custom-control-input" id="component_active" wire:model="is_active">
-                                    <label class="custom-control-label" for="component_active">Activo</label>
+                                    <label class="custom-control-label" for="component_active">Se puede cambiar</label>
                                 </div>
+                                <small class="text-muted">Apagado: va fijo en la picada, no se quita ni se ofrece como reemplazo. Su valor sí cuenta.</small>
                             </div>
                         </div>
                     </div>
