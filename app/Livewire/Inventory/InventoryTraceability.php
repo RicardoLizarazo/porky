@@ -85,7 +85,7 @@ class InventoryTraceability extends Component
     public function render(InventoryTraceabilityService $service)
     {
         $selectedItem = $this->selectedItemId
-            ? InventoryItem::with('baseUnit')->find($this->selectedItemId)
+            ? InventoryItem::with('baseUnit', 'itemUnits.unit')->find($this->selectedItemId)
             : null;
 
         $data = [
@@ -100,6 +100,7 @@ class InventoryTraceability extends Component
             $service->describe($movements->getCollection());
 
             $data += [
+                'bigUnit' => $this->bigUnit($selectedItem),
                 'movements' => $movements,
                 'diagnosis' => $service->diagnosis($selectedItem),
                 'rules' => $service->discountRules($selectedItem),
@@ -108,6 +109,35 @@ class InventoryTraceability extends Component
         }
 
         return view('inventory.traceability.index', $data);
+    }
+
+    /**
+     * Unidad mayor para mostrar junto a la base (ej. Gr → Kl, ml → lt),
+     * así el usuario no confunde 108.870 Gr con 108,87 Kl.
+     */
+    private function bigUnit(InventoryItem $item): ?object
+    {
+        $base = mb_strtolower($item->baseUnit->abbreviation ?? '');
+        $targets = match ($base) {
+            'gr', 'g', 'grs' => ['kl', 'kg'],
+            'ml', 'cc' => ['lt', 'l'],
+            default => null,
+        };
+
+        if (!$targets) {
+            return null;
+        }
+
+        $configured = $item->itemUnits->first(
+            fn($itemUnit) => in_array(mb_strtolower($itemUnit->unit->abbreviation ?? ''), $targets, true)
+                && $itemUnit->factor_to_base > 1
+        );
+
+        return (object) [
+            'abbreviation' => $configured->unit->abbreviation ?? ($targets[0] === 'kl' ? 'Kl' : 'lt'),
+            'name' => $configured->unit->name ?? ($targets[0] === 'kl' ? 'Kilogramo' : 'Litro'),
+            'factor' => $configured->factor_to_base ?? 1000,
+        ];
     }
 
     public function exportSummary(InventoryTraceabilityService $service)

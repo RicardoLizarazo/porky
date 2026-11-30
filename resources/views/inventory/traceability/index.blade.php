@@ -118,12 +118,22 @@
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
     @if($selectedItem)
-        @php $unit = $selectedItem->baseUnit->abbreviation ?? ''; @endphp
+        @php
+            $unit = $selectedItem->baseUnit->abbreviation ?? '';
+            $unitName = $selectedItem->baseUnit->name ?? '';
+            // Equivalente en la unidad mayor (ej. 108.870 Gr ≈ 108,87 Kl).
+            $inBig = fn($value, $sign = false) => $bigUnit
+                ? ($sign ? $signed(round($value / $bigUnit->factor, 3)) : $qty(round($value / $bigUnit->factor, 3))) . ' ' . $bigUnit->abbreviation
+                : null;
+        @endphp
 
             <div class="modal-header align-items-center">
                 <h4 class="modal-title">
                     {{ $selectedItem->name }}:
                     <span class="{{ $selectedItem->stock < 0 ? 'text-danger' : '' }}">{{ $qty($selectedItem->stock) }} {{ $unit }}</span>
+                    @if($bigUnit)
+                        <small class="text-muted">({{ $inBig($selectedItem->stock) }})</small>
+                    @endif
                 </h4>
                 <div class="ml-auto">
                     <button type="button" class="btn btn-sm btn-outline-success" wire:click="exportKardex">
@@ -255,6 +265,16 @@
                 </div>
 
                 <h5 class="mt-3">Kardex</h5>
+                <div class="alert alert-info py-2 small mb-2">
+                    <i class="fas fa-ruler mr-1"></i>
+                    Cantidades y saldos en <strong>{{ $unitName }} ({{ $unit }})</strong>, la unidad base del producto.
+                    @if($bigUnit)
+                        Debajo se muestra el equivalente en {{ $bigUnit->name }}:
+                        <strong>1 {{ $bigUnit->abbreviation }} = {{ $qty($bigUnit->factor) }} {{ $unit }}</strong>
+                        (ej. {{ $qty(1500) }} {{ $unit }} = {{ $inBig(1500) }}).
+                    @endif
+                    El punto separa miles y la coma decimales.
+                </div>
                 <div class="table-responsive">
                     <table class="table table-sm table-striped">
                         <thead>
@@ -263,9 +283,9 @@
                                 <th>Movimiento</th>
                                 <th>Documento</th>
                                 <th>Detalle</th>
-                                <th class="text-right">Cantidad</th>
-                                <th class="text-right">Costo unit.</th>
-                                <th class="text-right">Saldo</th>
+                                <th class="text-right">Cantidad ({{ $unit }})</th>
+                                <th class="text-right">Costo por {{ $unit }}</th>
+                                <th class="text-right">Saldo ({{ $unit }})</th>
                                 <th>Registrado por</th>
                             </tr>
                         </thead>
@@ -282,9 +302,19 @@
                                             <span class="badge badge-warning">{{ $movement->warning }}</span>
                                         @endif
                                     </td>
-                                    <td class="text-right {{ $movement->quantity < 0 ? 'text-danger' : 'text-success' }}">{{ $signed($movement->quantity) }}</td>
-                                    <td class="text-right">{{ $movement->unit_cost !== null ? '$' . number_format($movement->unit_cost, 2) : '-' }}</td>
-                                    <td class="text-right font-weight-bold {{ $movement->balance_after < 0 ? 'text-danger' : '' }}">{{ $qty($movement->balance_after) }}</td>
+                                    <td class="text-right text-nowrap {{ $movement->quantity < 0 ? 'text-danger' : 'text-success' }}">
+                                        {{ $signed($movement->quantity) }} {{ $unit }}
+                                        @if($bigUnit)
+                                            <div class="small text-muted">{{ $inBig($movement->quantity, true) }}</div>
+                                        @endif
+                                    </td>
+                                    <td class="text-right text-nowrap">{{ $movement->unit_cost !== null ? '$' . number_format($movement->unit_cost, 2) . ' / ' . $unit : '-' }}</td>
+                                    <td class="text-right text-nowrap font-weight-bold {{ $movement->balance_after < 0 ? 'text-danger' : '' }}">
+                                        {{ $qty($movement->balance_after) }} {{ $unit }}
+                                        @if($bigUnit)
+                                            <div class="small text-muted font-weight-normal">{{ $inBig($movement->balance_after) }}</div>
+                                        @endif
+                                    </td>
                                     <td>{{ $movement->createdBy->name ?? 'Sistema' }}</td>
                                 </tr>
                             @empty
