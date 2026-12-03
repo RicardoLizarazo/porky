@@ -14,6 +14,7 @@ class DeliveryReportExport implements FromCollection, WithHeadings
     {
         $this->data = collect($data)->map(fn($row) => [
             'Domiciliario' => $row->delivery,
+            'Medio de pago' => $row->payment_method,
             'Pedidos' => $row->orders,
             'Total' => $row->total,
         ]);
@@ -28,6 +29,7 @@ class DeliveryReportExport implements FromCollection, WithHeadings
     {
         return [
             'Domiciliario',
+            'Medio de pago',
             'Pedidos',
             'Total',
         ];

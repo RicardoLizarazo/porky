@@ -94,6 +94,15 @@
                                     <span class="badge badge-{{ $is_paid ? 'success' : 'warning' }}">
                                         {{ $is_paid ? 'Pagado' : 'Pendiente' }}
                                     </span>
+                                @elseif($delivery_payments)
+                                    @foreach($delivery_payments as $payment)
+                                        <div>
+                                            <strong>{{ $payment['name'] }}</strong>
+                                            @if(count($delivery_payments) > 1)
+                                                ${{ number_format($payment['amount'], 0, ',', '.') }}
+                                            @endif
+                                        </div>
+                                    @endforeach
                                 @else
                                     <strong>{{ ucfirst($payment_method) }}</strong>
                                 @endif

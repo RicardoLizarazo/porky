@@ -94,6 +94,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/floors', fn() => view('livewire.floors'))->name('floors');
     Route::get('/tables', fn() => view('livewire.tables'))->name('tables');
     Route::get('/cash-registers', fn() => view('livewire.cash-registers'))->name('cash-registers');
+    Route::get('/delivery-payment-methods', fn() => view('livewire.delivery-payment-methods'))->name('delivery-payment-methods');
+    Route::get('/delivery-close/print', [App\Http\Controllers\DeliveryCloseController::class, 'print'])->name('delivery-close.print');
     Route::get('/floor-map', fn() => view('livewire.floor-map'))->name('floor-map');
     Route::get('/categories', fn() => view('livewire.categories'))->name('categories');
     Route::get('/products', fn() => view('livewire.products'))->name('products');

@@ -65,12 +65,8 @@
                         <div class="col-md-4">
                             <div class="form-group">
                                 <label class="font-weight-bold">Método de pago</label>
-                                <select class="form-control"
-                                        wire:model.defer="payment_method">
-                                    <option value="cash">Efectivo</option>
-                                    <option value="card">Tarjeta</option>
-                                    <option value="transfer">Transferencia</option>
-                                </select>
+                                <div class="form-control-plaintext font-weight-bold">{{ $payment_method ?: 'Sin medio de pago' }}</div>
+                                <small class="text-muted">Se cambia con el botón <i class="fas fa-credit-card"></i> de la lista de pedidos.</small>
                             </div>
                         </div>
 

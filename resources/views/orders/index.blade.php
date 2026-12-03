@@ -20,9 +20,20 @@
         <div class="col-12">
             @include('orders.edit')
             @include('orders.view')
+            @include('orders.close-delivery')
             <div class="card">
-                <div class="card-header">
-                    <h3>Pedidos</h3>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+                    <h3 class="mb-0">Pedidos</h3>
+
+                    {{-- Cierre del día de domicilios para la térmica --}}
+                    <form action="{{ route('delivery-close.print') }}" method="GET" target="_blank"
+                          class="form-inline mt-2 mt-md-0" style="gap:.4rem;">
+                        <input type="date" name="date" value="{{ now()->toDateString() }}"
+                               class="form-control form-control-sm" title="Día del cierre">
+                        <button type="submit" class="btn btn-sm btn-outline-dark">
+                            <i class="fas fa-print mr-1"></i> Imprimir cierre de domicilios
+                        </button>
+                    </form>
                 </div>
 
                 <div class="card-body">
@@ -65,6 +76,15 @@
                   showConfirmButton: false,
                   timer: 1500
                 })
+            });
+
+            Livewire.on('open-close-delivery-modal', () => {
+                window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+                $('#modal-close-delivery').modal();
+            });
+
+            Livewire.on('close-delivery-done', () => {
+                $('#modal-close-delivery').modal('hide');
             });
 
             Livewire.on('open-view-modal', () => {

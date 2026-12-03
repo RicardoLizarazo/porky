@@ -1,22 +1,37 @@
 <div>
 
     <!-- FILTROS -->
-    <div class="d-flex gap-2 mb-3">
-        <input type="date" wire:model="from" class="form-control">
-        <input type="date" wire:model="to" class="form-control">
+    <div class="d-flex flex-wrap gap-2 mb-3" style="gap: .5rem;">
+        <input type="date" wire:model="from" class="form-control" style="max-width: 170px;" title="Desde">
+        <input type="date" wire:model="to" class="form-control" style="max-width: 170px;" title="Hasta">
 
-        <select wire:model="report" class="form-control">
-            <option value="products">Productos</option>
-            <option value="customers">Clientes</option>
-            <option value="delivery">Domiciliarios</option>
-            <option value="delivery_detail">Domicilios Detallado</option>
-            <option value="payments">Pagos</option>
+        <select wire:model="report" class="form-control" style="max-width: 260px;">
+            <optgroup label="Generales">
+                <option value="products">Productos</option>
+                <option value="customers">Clientes</option>
+            </optgroup>
+            <optgroup label="Domicilios">
+                <option value="delivery_orders">Pedidos de domicilio (detalle)</option>
+                <option value="delivery_daily">Resumen diario de domicilios</option>
+                <option value="payments">Ventas por medio de pago</option>
+                <option value="modified_picadas">Picadas modificadas</option>
+                <option value="delivery">Domiciliarios</option>
+                <option value="delivery_detail">Domiciliario detallado</option>
+            </optgroup>
         </select>
 
         @if($report === 'products')
-            <select wire:model.live="sortByUtility" class="form-control">
+            <select wire:model.live="sortByUtility" class="form-control" style="max-width: 230px;">
                 <option value="0">Más vendidos (cantidad)</option>
                 <option value="1">Más rentables (utilidad)</option>
+            </select>
+        @endif
+
+        @if($report === 'modified_picadas')
+            <select wire:model.live="channel" class="form-control" style="max-width: 180px;">
+                <option value="delivery">Domicilios</option>
+                <option value="tables">Mesas</option>
+                <option value="all">Domicilios y mesas</option>
             </select>
         @endif
 
@@ -25,14 +40,49 @@
         </button>
 
         <button wire:click="export" class="btn btn-success">
-            Exportar
+            <i class="fas fa-file-excel mr-1"></i> Exportar
         </button>
     </div>
 
+    <div wire:loading.delay class="text-muted small mb-2">
+        <span class="spinner-border spinner-border-sm"></span> Generando…
+    </div>
+
+    @if(!$from && !$to)
+        <p class="text-muted small mb-2">Sin fechas: se muestra todo el histórico.</p>
+    @endif
+
+    @script
+    <script>
+        $wire.on('report-error', (event) => {
+            Swal.fire({ icon: 'warning', title: 'Rango muy amplio', text: event.message });
+        });
+    </script>
+    @endscript
+
+    @switch($report)
+        @case('delivery_orders')
+            @include('livewire.reports.partials.delivery-orders')
+            @break
+
+        @case('delivery_daily')
+            @include('livewire.reports.partials.delivery-daily')
+            @break
+
+        @case('payments')
+            @include('livewire.reports.partials.delivery-payments')
+            @break
+
+        @case('modified_picadas')
+            @include('livewire.reports.partials.modified-picadas')
+            @break
+
+        @default
     <!-- TABLA DINÁMICA -->
     <div class="card">
         <div class="card-body table-responsive">
 
+            @if($report !== 'delivery_detail')
             <table class="table table-sm">
                 <thead>
                     <tr>
@@ -44,6 +94,8 @@
                             <th>Costo</th>
                             <th>Utilidad</th>
                             <th>Utilidad %</th>
+                            <th title="Picadas armadas a la medida del cliente">Modificadas</th>
+                            <th title="Lo que se cobró de más (o de menos) por las modificaciones">Ajuste</th>
                         @endif
 
                         @if($report === 'customers')
@@ -56,13 +108,7 @@
 
                         @if($report === 'delivery')
                             <th>Domiciliario</th>
-                            <th>Tipo de pago</th>
-                            <th>Pedidos</th>
-                            <th>Total</th>
-                        @endif
-
-                        @if($report === 'payments')
-                            <th>Método</th>
+                            <th>Medio de pago</th>
                             <th>Pedidos</th>
                             <th>Total</th>
                         @endif
@@ -83,6 +129,12 @@
                                     ${{ number_format($row->utility, 0) }}
                                 </td>
                                 <td>{{ number_format($row->utility_percent, 1) }}%</td>
+                                <td>{{ $row->modified > 0 ? (float) $row->modified : '' }}</td>
+                                <td>
+                                    @if($row->modified > 0)
+                                        {{ $row->adjustment < 0 ? '−' : '+' }}${{ number_format(abs($row->adjustment), 0) }}
+                                    @endif
+                                </td>
                             @endif
 
                             @if($report === 'customers')
@@ -100,16 +152,10 @@
                                 <td>${{ number_format($row->total, 0) }}</td>
                             @endif
 
-                            @if($report === 'payments')
-                                <td>{{ $row->payment_method }}</td>
-                                <td>{{ $row->orders }}</td>
-                                <td>${{ number_format($row->total, 0) }}</td>
-                            @endif
-
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="text-center">
+                            <td colspan="9" class="text-center">
                                 Sin datos
                             </td>
                         </tr>
@@ -117,6 +163,7 @@
                 </tbody>
 
             </table>
+            @endif
 
             @if($report === 'delivery_detail')
 
@@ -173,5 +220,6 @@
 
         </div>
     </div>
+    @endswitch
 
-</div> 
+</div>

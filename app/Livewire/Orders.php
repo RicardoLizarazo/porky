@@ -12,6 +12,8 @@ use App\Models\TypeOrder;
 use App\Models\StatusOrder;
 use App\Models\User;
 use App\Models\KitchenOrderDetail;
+use App\Models\DeliveryPaymentMethod;
+use App\Services\Delivery\DeliveryPayments;
 use App\Services\Inventory\SalesInventorySync;
 use App\Services\Picadas\PicadaComposer;
 use Livewire\Attributes\On;
@@ -26,6 +28,7 @@ class Orders extends Component
     public $type_id;
     public $status_id;
     public $payment_method;
+    public $delivery_payments = [];
     public $comment;
     public $indication;
     public $delivery_user_id;
@@ -60,6 +63,12 @@ class Orders extends Component
     public $is_paid = false;
     public $cancelledItems = [];
 
+    // Medios de pago de un domicilio (al marcarlo Entregado o para corregirlos)
+    public $closing_order_id;
+    public $closing_deliver = false;
+    public $closing_payments = [];
+    public $closing_summary = [];
+
     /*
     |--------------------------------------------------------------------------
     | RENDER
@@ -84,6 +93,9 @@ class Orders extends Component
             'statuses' => StatusOrder::pluck('name', 'id'),
             'types' => TypeOrder::pluck('name', 'id'),
             'deliveryUsers' => User::pluck('name', 'id'),
+            'closingMethods' => $this->closing_order_id
+                ? DeliveryPaymentMethod::optionsFor(Order::find($this->closing_order_id))
+                : collect(),
         ]);
     }
 
@@ -101,6 +113,7 @@ class Orders extends Component
             'type_id',
             'status_id',
             'payment_method',
+            'delivery_payments',
             'comment',
             'indication',
             'items',
@@ -153,6 +166,9 @@ class Orders extends Component
         $this->status_color = $order->status_badge['color'];
     
         $this->payment_method = $order->payment_method;
+        $this->delivery_payments = $order->deliveryPayments()->with('method')->get()
+            ->map(fn ($p) => ['name' => $p->method?->name, 'amount' => (float) $p->amount])
+            ->all();
         $this->delivery_name = $order->delivery_name;
         $this->ordered_at = optional($order->ordered_at)->format('d/m/Y H:i');
     
@@ -286,18 +302,143 @@ class Orders extends Component
     public function changeStatus($id, $status)
     {
         $order = Order::findOrFail($id);
-        $previousStatus = (int) $order->status_id;
 
-        DB::transaction(function () use ($order, $status, $previousStatus) {
-            $order->update([
-                'status_id' => $status
-            ]);
+        // Un domicilio se cierra eligiendo con qué pagó
+        if ((int) $status === Order::STATUS_DELIVERED && $order->table_id === null) {
+            $this->openCloseDelivery($order->id);
+            return;
+        }
 
-            (new SalesInventorySync())->syncOrderStatusChange($order, $previousStatus, (int) $status);
-        });
+        $this->applyStatus($order, (int) $status);
 
         $this->dispatch('refreshDatatable');
         $this->dispatch('success', message: 'Estado actualizado correctamente');
+    }
+
+    private function applyStatus(Order $order, int $status): void
+    {
+        $previousStatus = (int) $order->status_id;
+
+        DB::transaction(function () use ($order, $status, $previousStatus) {
+            $order->update(['status_id' => $status]);
+
+            (new SalesInventorySync())->syncOrderStatusChange($order, $previousStatus, $status);
+        });
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | MEDIOS DE PAGO DEL DOMICILIO (uno o varios, con su valor)
+    |--------------------------------------------------------------------------
+    */
+
+    /** Marcar Entregado: se registra con qué pagó (puede ser con varios medios). */
+    #[On('close-delivery')]
+    public function openCloseDelivery($id)
+    {
+        $this->openPayments($id, true);
+    }
+
+    /** Corregir los medios de pago sin cambiar el estado. */
+    #[On('edit-payments')]
+    public function openEditPayments($id)
+    {
+        $this->openPayments($id, false);
+    }
+
+    private function openPayments($id, bool $deliver): void
+    {
+        $order = Order::with('customer')->findOrFail($id);
+
+        if ($order->table_id !== null) {
+            return;
+        }
+
+        $this->closing_order_id = $order->id;
+        $this->closing_deliver = $deliver && (int) $order->status_id !== Order::STATUS_DELIVERED;
+        $this->closing_payments = $order->deliveryPayments()->get()
+            ->map(fn ($p) => ['method_id' => $p->delivery_payment_method_id, 'amount' => DeliveryPayments::money($p->amount)])
+            ->all();
+        $this->closing_summary = [
+            'customer' => $order->customer?->name ?? 'Sin cliente',
+            'total' => (float) $order->total,
+            'status' => $order->status_badge['name'] ?? '',
+        ];
+
+        if (!$this->closing_payments) {
+            $default = DeliveryPaymentMethod::default();
+            $this->closing_payments = [['method_id' => $default?->id, 'amount' => DeliveryPayments::money($order->total)]];
+        }
+
+        $this->resetValidation();
+        $this->dispatch('open-close-delivery-modal');
+    }
+
+    /** Agrega otro medio con lo que falta por pagar. */
+    public function addPaymentLine(): void
+    {
+        $used = collect($this->closing_payments)->pluck('method_id')->map(fn ($id) => (int) $id);
+        $next = DeliveryPaymentMethod::active()->ordered()->get()->first(fn ($m) => !$used->contains($m->id));
+
+        $this->closing_payments[] = [
+            'method_id' => $next?->id,
+            'amount' => DeliveryPayments::money(max(0, $this->closingRemaining())),
+        ];
+    }
+
+    public function removePaymentLine($index): void
+    {
+        if (count($this->closing_payments) > 1) {
+            unset($this->closing_payments[$index]);
+            $this->closing_payments = array_values($this->closing_payments);
+        }
+    }
+
+    /** Pone en esta línea lo que falta para completar el total. */
+    public function fillRemaining($index): void
+    {
+        if (!isset($this->closing_payments[$index])) {
+            return;
+        }
+
+        $current = DeliveryPayments::parseAmount($this->closing_payments[$index]['amount']);
+        $this->closing_payments[$index]['amount'] = DeliveryPayments::money(max(0, $current + $this->closingRemaining()));
+    }
+
+    /** Lo que falta (positivo) o sobra (negativo) para el total del pedido. */
+    public function closingRemaining(): float
+    {
+        $paid = collect($this->closing_payments)->sum(fn ($l) => DeliveryPayments::parseAmount($l['amount'] ?? 0));
+
+        return round(($this->closing_summary['total'] ?? 0) - $paid, 2);
+    }
+
+    public function confirmCloseDelivery()
+    {
+        $order = Order::findOrFail($this->closing_order_id);
+        $error = null;
+
+        DB::transaction(function () use ($order, &$error) {
+            $error = (new DeliveryPayments())->save($order, $this->closing_payments);
+
+            if (!$error && $this->closing_deliver) {
+                $this->applyStatus($order->fresh(), Order::STATUS_DELIVERED);
+            }
+        });
+
+        if ($error) {
+            $this->addError('closing_payments', $error);
+            return;
+        }
+
+        $summary = $order->fresh()->payment_method;
+        $delivered = $this->closing_deliver;
+
+        $this->reset(['closing_order_id', 'closing_deliver', 'closing_payments', 'closing_summary']);
+
+        $this->dispatch('close-delivery-done');
+        $this->dispatch('refreshDatatable');
+        $this->dispatch('success', message: ($delivered ? 'Domicilio entregado · ' : 'Medios de pago guardados · ') . $summary);
     }
 
     /*
@@ -490,7 +631,6 @@ class Orders extends Component
             //'user_id'       => auth()->id(),
             'type_id'       => $this->type_id,
             'status_id'     => 1,
-            'payment_method'=> $this->payment_method,
             'subtotal'      => $this->subtotal,
             'packaging_total' => $this->packaging_total,
             'delivery_cost'   => $this->delivery_cost,
@@ -511,6 +651,10 @@ class Orders extends Component
             ]);
 
             $this->storePicada($detail, $item);
+        }
+
+        if ($method = DeliveryPaymentMethod::default()) {
+            (new DeliveryPayments())->setSingle($order, $method);
         }
 
         $this->dispatch('store');
@@ -549,7 +693,6 @@ class Orders extends Component
                 'customer_id'     => $this->customer_id,
                 'type_id'         => $this->type_id,
                 'status_id'       => $this->status_id,
-                'payment_method'  => $this->payment_method,
                 'subtotal'        => $this->subtotal,
                 'packaging_total' => $this->packaging_total,
                 'delivery_cost'   => $this->delivery_cost,
@@ -641,9 +784,17 @@ class Orders extends Component
             }
         });
 
+        // Con un solo medio, ese medio toma el nuevo total
+        $paymentWarning = $order->table_id === null
+            ? (new DeliveryPayments())->totalChanged($order->fresh())
+            : null;
+
         $this->dispatch('update');
         $this->dispatch('refreshDatatable');
-        $this->dispatch('success', message: 'Pedido actualizado correctamente');
+
+        $paymentWarning
+            ? $this->dispatch('order-error', message: $paymentWarning)
+            : $this->dispatch('success', message: 'Pedido actualizado correctamente');
     }
 
     public function updatedDeliveryCost($value)
@@ -665,18 +816,6 @@ class Orders extends Component
         $this->dispatch('success', message: 'Domiciliario actualizado');
     }
 
-    #[On('change-payment')]
-    public function changePayment($id, $payment)
-    {
-        $order = Order::findOrFail($id);
-
-        $order->update([
-            'payment_method' => $payment
-        ]);
-
-        $this->dispatch('refreshDatatable');
-        $this->dispatch('success', message: 'M��todo de pago actualizado');
-    }
 
     #[On('apply-new-filter')]
     public function applyNewFilter()

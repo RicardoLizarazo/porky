@@ -30,7 +30,7 @@ class OrderController extends Controller
 
     public function ticket(Order $order)
     {
-        $order->load(['customer','details.components.unit']);
+        $order->load(['customer.defaultAddress', 'details.components.unit', 'deliveryPayments.method', 'delivery', 'status']);
 
         return view('orders.ticket', compact('order'));
     }

@@ -6,6 +6,8 @@ use Livewire\Component;
 use App\Models\Product;
 use App\Models\Order;
 use App\Models\OrderDetail;
+use App\Models\DeliveryPaymentMethod;
+use App\Services\Delivery\DeliveryPayments;
 use App\Services\Inventory\SalesInventorySync;
 use App\Services\Picadas\PicadaComposer;
 use Illuminate\Support\Facades\DB;
@@ -335,6 +337,11 @@ class Cart extends Component
                 }
 
                 (new SalesInventorySync())->applyDomicilioPackaging($order->fresh('details'));
+
+                // Medio por defecto por el total; al entregarlo se confirma o se divide
+                if ($method = DeliveryPaymentMethod::default()) {
+                    (new DeliveryPayments())->setSingle($order, $method);
+                }
 
                 // ðŸ”¥ limpiar carrito BIEN
                 session()->forget('cart');

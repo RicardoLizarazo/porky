@@ -411,6 +411,13 @@ return [
                     'active' => ['restaurante/cash-registers*'],
                 ],
                 [
+                    'text'   => 'Medios de pago domicilio',
+                    'url'    => 'delivery-payment-methods',
+                    'icon'   => 'fas fa-wallet',
+                    'can'    => 'delivery-payment-methods.view',
+                    'active' => ['delivery-payment-methods*'],
+                ],
+                [
                     'text'=>'Categorias',
                     'url' =>'categories',
                     'icon' => 'fas fa-tags',
@@ -709,6 +716,27 @@ return [
                     'active' => ['reports/customers*'],
                 ],
                 [
+                    'text' => 'Pedidos de domicilio',
+                    'url'  => 'reports/delivery_orders',
+                    'icon' => 'fas fa-list-alt',
+                    'can' => 'reports.delivery',
+                    'active' => ['reports/delivery_orders*'],
+                ],
+                [
+                    'text' => 'Resumen diario domicilios',
+                    'url'  => 'reports/delivery_daily',
+                    'icon' => 'fas fa-calendar-day',
+                    'can' => 'reports.delivery',
+                    'active' => ['reports/delivery_daily*'],
+                ],
+                [
+                    'text' => 'Picadas modificadas',
+                    'url'  => 'reports/modified_picadas',
+                    'icon' => 'fas fa-drumstick-bite',
+                    'can' => 'reports.delivery',
+                    'active' => ['reports/modified_picadas*'],
+                ],
+                [
                     'text' => 'Domiciliarios',
                     'url'  => 'reports/delivery',
                     'icon' => 'fas fa-motorcycle',
@@ -723,7 +751,7 @@ return [
                     'active' => ['reports/delivery_detail*'],
                 ],
                 [
-                    'text' => 'Métodos de pago',
+                    'text' => 'Medios de pago domicilio',
                     'url'  => 'reports/payments',
                     'icon' => 'fas fa-credit-card',
                     'can' => 'reports.payments',
