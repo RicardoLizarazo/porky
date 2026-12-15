@@ -230,13 +230,84 @@ class InventoryWeekCounts extends Component
     }
 
     /**
+     * Veces que el conteo puede alejarse del stock del sistema antes de pedir
+     * confirmación. Atrapa errores de unidad (51.200 digitado en Kg en vez de
+     * Gr = 51.200.000 g) sin molestar con diferencias normales de la semana.
+     */
+    private const SUSPICIOUS_RATIO = 10;
+
+    /**
+     * Mensaje de alerta si la cantidad contada es 10 veces mayor o menor que
+     * el stock del sistema; null si se ve razonable. Un conteo en 0 o un stock
+     * en 0/negativo no se alerta: no hay proporción con qué comparar.
+     */
+    public function suspiciousCountFor($itemId): ?string
+    {
+        $countedBase = $this->countedBaseFor($itemId);
+        $systemQuantity = $this->systemQuantityFor($itemId);
+
+        if ($countedBase === null || $systemQuantity === null || $countedBase <= 0 || $systemQuantity <= 0) {
+            return null;
+        }
+
+        $ratio = $countedBase / $systemQuantity;
+
+        if ($ratio < self::SUSPICIOUS_RATIO && $ratio > 1 / self::SUSPICIOUS_RATIO) {
+            return null;
+        }
+
+        $item = collect($this->items)->firstWhere("id", (int) $itemId);
+        $base = $item->baseUnit->abbreviation ?? "";
+        $unitId = (int) ($this->countUnit[$itemId] ?? $item->base_unit_id);
+        $typed = self::number((float) $this->counted[$itemId]) . " " . ($this->unitAbbreviation($item, $unitId) ?? $base);
+        $converted = $unitId !== (int) $item->base_unit_id ? " = " . self::number($countedBase) . " " . $base : "";
+
+        return ($ratio >= self::SUSPICIOUS_RATIO ? "Mucho mayor" : "Mucho menor")
+            . " que el sistema: digitó {$typed}{$converted} y el sistema tiene "
+            . self::number($systemQuantity) . " {$base}. Revise la unidad de conteo.";
+    }
+
+    /** [nombre => mensaje] de los productos digitados con conteo sospechoso. */
+    private function suspiciousCounts(): array
+    {
+        $list = [];
+
+        foreach ($this->items as $item) {
+            if ($message = $this->suspiciousCountFor($item->id)) {
+                $list[] = ["name" => trim($item->name), "message" => $message];
+            }
+        }
+
+        return $list;
+    }
+
+    private function unitAbbreviation(InventoryItem $item, int $unitId): ?string
+    {
+        if ($unitId === (int) $item->base_unit_id) {
+            return $item->baseUnit->abbreviation ?? null;
+        }
+
+        return $item->itemUnits->firstWhere("unit_id", $unitId)?->unit?->abbreviation;
+    }
+
+    private static function number(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 4, ",", "."), "0"), ",");
+    }
+
+    /**
      * Guarda lo capturado hasta ahora, sin cerrar la semana — se puede hacer
      * varias veces mientras la semana siga abierta.
      */
-    public function saveCounts()
+    public function saveCounts(bool $confirmed = false)
     {
         if ($this->week->isClosed()) {
             $this->dispatch('error', 'Esta semana ya está cerrada.');
+            return;
+        }
+
+        if (!$confirmed && $suspicious = $this->suspiciousCounts()) {
+            $this->dispatch('confirm-suspicious-counts', items: $suspicious, action: 'saveCounts');
             return;
         }
 
@@ -298,14 +369,20 @@ class InventoryWeekCounts extends Component
      * conteo físico (aplicando el delta sobre el stock actual, no sobre el
      * que había al momento de contar, por si hubo movimientos después).
      */
-    public function closeWeek()
+    public function closeWeek(bool $confirmed = false)
     {
         if ($this->week->isClosed()) {
             $this->dispatch('error', 'Esta semana ya está cerrada.');
             return;
         }
 
-        $this->saveCounts();
+        // Un conteo sospechoso ajustaría el stock con ese valor: se confirma antes.
+        if (!$confirmed && $suspicious = $this->suspiciousCounts()) {
+            $this->dispatch('confirm-suspicious-counts', items: $suspicious, action: 'closeWeek');
+            return;
+        }
+
+        $this->saveCounts(true);
 
         DB::transaction(function () {
             $counts = InventoryWeekCount::where('inventory_week_id', $this->week->id)

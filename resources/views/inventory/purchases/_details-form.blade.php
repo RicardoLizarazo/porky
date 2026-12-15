@@ -11,6 +11,15 @@
         Este proveedor no tiene productos vinculados. Edítelo desde "Proveedores" para asignarle productos.
     </p>
 @else
+    @if(!empty($copyMissingItems) && !$readOnly)
+        <div class="alert alert-warning py-2 small">
+            <i class="fas fa-exclamation-triangle mr-1"></i>
+            Estos productos de la compra copiada ya no están asociados al proveedor:
+            <strong>{{ implode(', ', $copyMissingItems) }}</strong>.
+            Se copiaron la cantidad y el costo; elija el producto en las líneas que quedaron vacías.
+        </div>
+    @endif
+
     <div class="table-responsive">
         <table class="table table-sm">
             <thead>

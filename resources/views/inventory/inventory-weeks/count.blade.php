@@ -73,8 +73,9 @@
                                 $unitOptions = $this->unitOptionsFor($item->id, $items);
                                 $selectedUnitId = (int) ($countUnit[$item->id] ?? $item->base_unit_id);
                                 $countedBase = $this->countedBaseFor($item->id);
+                                $suspicious = $isClosed ? null : $this->suspiciousCountFor($item->id);
                             @endphp
-                            <tr wire:key="count-row-{{ $item->id }}">
+                            <tr wire:key="count-row-{{ $item->id }}" class="{{ $suspicious ? 'table-warning' : '' }}">
                                 <td>{{ $item->name }}</td>
                                 <td>{{ $item->type_label }}</td>
                                 <td>
@@ -114,6 +115,11 @@
                                     </div>
                                     @if($countedBase !== null && $selectedUnitId !== (int) $item->base_unit_id)
                                         <small class="text-muted d-block">= {{ number_format($countedBase, 2) }} {{ $item->baseUnit->abbreviation ?? '' }}</small>
+                                    @endif
+                                    @if($suspicious)
+                                        <small class="text-danger d-block">
+                                            <i class="fas fa-exclamation-triangle mr-1"></i>{{ $suspicious }}
+                                        </small>
                                     @endif
                                     @if($snapshot && $snapshot['counted_at'])
                                         <small class="text-muted">Contado {{ $snapshot['counted_at'] }}</small>
@@ -247,6 +253,36 @@
                 }
             },
         }));
+
+        // Conteos 10 veces mayores o menores que el sistema (casi siempre un
+        // error de unidad): se listan y se pide confirmar antes de guardar/cerrar.
+        Livewire.on('confirm-suspicious-counts', ({ items, action }) => {
+            const list = document.createElement('ul');
+            list.className = 'text-left small mb-0';
+            items.forEach((item) => {
+                const li = document.createElement('li');
+                const name = document.createElement('strong');
+                name.textContent = item.name + ': ';
+                li.append(name, item.message);
+                list.append(li);
+            });
+
+            Swal.fire({
+                title: 'Revise estos conteos',
+                html: list,
+                icon: 'warning',
+                width: 700,
+                showCancelButton: true,
+                confirmButtonColor: '#ffc107',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: action === 'closeWeek' ? 'Están bien, cerrar semana' : 'Están bien, guardar',
+                cancelButtonText: 'Corregir'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    @this.call(action, true);
+                }
+            });
+        });
 
         Livewire.on('counts-saved', () => {
             Swal.fire({ icon: 'success', title: 'Conteo guardado', showConfirmButton: false, timer: 1500 });

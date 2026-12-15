@@ -53,6 +53,9 @@ class Purchases extends Component
     /** true cuando el modal se abre sólo para consulta (compra confirmada) */
     public $readOnly = false;
 
+    /** Productos de la compra copiada que el proveedor ya no tiene asociados */
+    public $copyMissingItems = [];
+
     /** checkboxes por línea de la compra, para elegir qué productos mermar de una vez */
     public $mermaSelected = [];
 
@@ -84,7 +87,7 @@ class Purchases extends Component
         $this->reset([
             'purchase_id', 'status', 'supplier_id', 'invoice_number',
             'purchase_date', 'notes', 'details', 'supplierItems', 'readOnly',
-            'voidedAt', 'voidedByName', 'mermaSelected', 'mermaRows',
+            'voidedAt', 'voidedByName', 'mermaSelected', 'mermaRows', 'copyMissingItems',
         ]);
 
         $this->purchase_date = now()->format('Y-m-d');
@@ -95,6 +98,7 @@ class Purchases extends Component
     {
         $this->loadSupplierItems($value);
         $this->details = [];
+        $this->copyMissingItems = [];
 
         if ($value) {
             $this->addDetail();
@@ -182,7 +186,7 @@ class Purchases extends Component
     #[On('duplicate')]
     public function duplicate($id)
     {
-        $source = Purchase::with('details')->findOrFail($id);
+        $source = Purchase::with('details.inventoryItem')->findOrFail($id);
 
         $this->resetInput();
 
@@ -190,12 +194,31 @@ class Purchases extends Component
         $this->notes = $source->notes;
         $this->loadSupplierItems($source->supplier_id);
 
-        $this->details = $source->details->map(fn ($d) => [
-            'inventory_item_id' => $d->inventory_item_id,
-            'unit_id' => $d->unit_id,
-            'quantity' => $d->quantity,
-            'unit_cost' => $d->unit_cost,
-        ])->toArray();
+        // Solo se copian los productos que el proveedor tiene asociados hoy.
+        // Si se le cambiaron (p. ej. "Callo de Res" por "Callo Crudo"), la
+        // línea queda con cantidad y costo pero sin producto: el selector no
+        // lo mostraría y se guardaría sin que el usuario lo viera.
+        $available = collect($this->supplierItems)->keyBy('id');
+        $missing = [];
+
+        $this->details = $source->details->map(function ($d) use ($available, &$missing) {
+            $item = $available->get($d->inventory_item_id);
+
+            if (!$item) {
+                $missing[] = $d->inventoryItem->name ?? ('Producto #' . $d->inventory_item_id);
+            }
+
+            $unitIds = $item ? collect($this->unitOptionsForItem($item->id))->pluck('id')->map(fn ($id) => (int) $id) : collect();
+
+            return [
+                'inventory_item_id' => $item ? $d->inventory_item_id : '',
+                'unit_id' => $unitIds->contains((int) $d->unit_id) ? $d->unit_id : '',
+                'quantity' => $d->quantity,
+                'unit_cost' => $d->unit_cost,
+            ];
+        })->toArray();
+
+        $this->copyMissingItems = array_values(array_unique(array_map('trim', $missing)));
 
         $this->dispatch('open-create-modal');
     }
