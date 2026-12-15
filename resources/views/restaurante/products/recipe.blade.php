@@ -38,6 +38,9 @@
                                     <option value="{{ $item->id }}">{{ $item->name }}</option>
                                 @endforeach
                             </select>
+                            @error('recipeRows.'.$i.'.inventory_item_id')
+                                <small class="text-danger">{{ $message }}</small>
+                            @enderror
                         </div>
                         <div class="col-md-3">
                             <select class="form-control form-control-sm @error('recipeRows.'.$i.'.unit_id') is-invalid @enderror"

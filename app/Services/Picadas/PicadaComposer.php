@@ -16,6 +16,9 @@ use Illuminate\Support\Facades\DB;
  * Una "selección" es lo que pidió el cliente por unidad de picada:
  *   qty   => [inventory_item_id => cantidad digitada]   (0 = se quita)
  *   swaps => [inventory_item_id quitado => inventory_item_id que lo reemplaza]
+ *   parts => [inventory_item_id => [porción => inventory_item_id que la reemplaza, o 0 si sólo se quita]]
+ * "parts" es para los que traen varias porciones (2 longanizas, 2 de rellena):
+ * cada una se quita o se cambia por separado.
  * La cantidad del reemplazo no viaja en la selección: siempre se calcula aquí.
  */
 class PicadaComposer
@@ -72,7 +75,7 @@ class PicadaComposer
             // el componente se muestra, pero no se puede modificar.
             $catalog[$line->inventory_item_id] = $base === null
                 ? $this->entry($line->inventoryItem->name, $line->unit, $line->quantity, null, 1)
-                : $this->entry($component->name, $component->unit, $base, $component->unit_value, $component->step, !$component->is_active);
+                : $this->entry($component->name, $component->unit, $base, $component->unit_value, $component->step, !$component->is_active, $component->portion_quantity);
         }
 
         foreach ($components->where('is_active', true) as $itemId => $component) {
@@ -90,6 +93,7 @@ class PicadaComposer
     {
         $qty = is_array($selection['qty'] ?? null) ? $selection['qty'] : [];
         $swaps = is_array($selection['swaps'] ?? null) ? $selection['swaps'] : [];
+        $allParts = is_array($selection['parts'] ?? null) ? $selection['parts'] : [];
 
         $lines = [];
 
@@ -103,35 +107,78 @@ class PicadaComposer
                 $own = round(min(self::MAX_QUANTITY, max($min, (float) $qty[$itemId])), 4);
             }
 
+            $parts = [];
+
+            if ($entry['portions'] > 1) {
+                $chosen = is_array($allParts[$itemId] ?? null) ? $allParts[$itemId] : [];
+                [$parts, $own] = $this->resolveParts($entry, $own, $chosen, (int) (is_numeric($swaps[$itemId] ?? null) ? $swaps[$itemId] : 0));
+            }
+
             $lines[$itemId] = $entry + [
                 'own' => $own,
                 'quantity' => $own,
                 'removed' => $entry['base'] > 0 && $own <= 0,
                 'min_own' => 0,
-                'replaced_by' => null,
-                'replaced_quantity' => null,
+                'parts' => $parts,
+                'removed_quantity' => round(count($parts) * $entry['portion'], 4),
+                'swaps' => [],
             ];
         }
 
         $validSwaps = [];
+        $received = [];
 
-        foreach ($swaps as $from => $to) {
-            if (!is_numeric($to) || !$this->canSwap($lines, (int) $from, (int) $to)) {
+        foreach (array_keys($lines) as $from) {
+            $line = $lines[$from];
+
+            if ($line['locked'] || $line['base'] <= 0) {
                 continue;
             }
 
-            $added = $this->equivalence($lines[$from], $lines[$to]);
+            // Qué entra por lo que se quitó: por porciones, o el componente completo
+            if ($line['portions'] > 1) {
+                foreach ($line['parts'] as $i => $to) {
+                    $lines[$from]['parts'][$i] = $this->canReceive($lines, $from, $to) ? $to : 0;
+                }
 
-            $lines[$from]['replaced_by'] = (int) $to;
-            $lines[$from]['replaced_quantity'] = $added;
-            $lines[$to]['quantity'] = round($lines[$to]['quantity'] + $added, 4);
+                $groups = [];
 
-            $validSwaps[(int) $from] = (int) $to;
+                foreach ($lines[$from]['parts'] as $i => $to) {
+                    $groups[$to][] = $i;
+                }
+            } elseif ($line['removed']) {
+                $to = is_numeric($swaps[$from] ?? null) ? (int) $swaps[$from] : 0;
+                $to = $this->canReceive($lines, $from, $to) ? $to : 0;
+                $groups = [$to => null];
+
+                if ($to) {
+                    $validSwaps[$from] = $to;
+                }
+            } else {
+                continue;
+            }
+
+            foreach ($groups as $to => $indexes) {
+                $quantity = $indexes === null ? $line['base'] : round(count($indexes) * $line['portion'], 4);
+                $added = $to ? $this->equivalence(['base' => $quantity] + $line, $lines[$to]) : 0.0;
+
+                if ($to) {
+                    $lines[$to]['quantity'] = round($lines[$to]['quantity'] + $added, 4);
+                    $received[$to] = true;
+                }
+
+                $lines[$from]['swaps'][] = [
+                    'to' => $to ?: null,
+                    'count' => $indexes === null ? 1 : count($indexes),
+                    'quantity' => $quantity,
+                    'added' => $added,
+                ] + ($indexes === null ? [] : ['parts' => $indexes]);
+            }
         }
 
         // Un componente que la picada no lleva sólo entra como reemplazo de otro.
         foreach ($lines as $itemId => $line) {
-            if ($line['base'] <= 0 && !in_array($itemId, $validSwaps, true)) {
+            if ($line['base'] <= 0 && !isset($received[$itemId])) {
                 unset($lines[$itemId]);
                 continue;
             }
@@ -171,10 +218,12 @@ class PicadaComposer
             'empty' => collect($lines)->sum('quantity') <= 0,
             'selection' => [
                 'qty' => collect($lines)
-                    ->filter(fn ($l) => abs($l['own'] - $l['base']) > self::TOLERANCE)
-                    ->map(fn ($l) => $l['own'])
+                    ->map(fn ($l) => round($l['own'] + $l['removed_quantity'], 4) - $l['base'])
+                    ->filter(fn ($diff) => abs($diff) > self::TOLERANCE)
+                    ->map(fn ($diff, $id) => round($lines[$id]['base'] + $diff, 4))
                     ->all(),
                 'swaps' => $validSwaps,
+                'parts' => collect($lines)->map(fn ($l) => $l['parts'])->filter()->all(),
             ],
             'modifications' => $this->describe(
                 collect($lines)->map(fn ($l, $id) => [
@@ -184,11 +233,62 @@ class PicadaComposer
                     'unit_value' => $l['unit_value'],
                     'base_quantity' => $l['base'],
                     'quantity' => $l['quantity'],
-                    'replaced_by_item_id' => $l['replaced_by'],
-                    'replaced_quantity' => $l['replaced_quantity'],
+                    'swaps' => $l['swaps'],
                 ])->values()->all()
             ),
         ];
+    }
+
+    /**
+     * Porciones quitadas de un componente que trae varias, y lo que queda de él.
+     * $own es la cantidad sin contar las porciones quitadas (más adicionales).
+     * También entiende una selección sin porciones: en cero (se quitó completo)
+     * o con unidades de menos.
+     */
+    private function resolveParts(array $entry, float $own, array $chosen, int $wholeSwap): array
+    {
+        $parts = [];
+
+        for ($i = 0; $i < $entry['portions']; $i++) {
+            if (isset($chosen[$i]) && is_numeric($chosen[$i])) {
+                $parts[$i] = (int) $chosen[$i];
+            }
+        }
+
+        $fill = 0;
+
+        if ($own <= self::TOLERANCE) {
+            $fill = $entry['portions'];
+        } elseif (!self::byValue($entry['unit']) && $own < $entry['base']) {
+            $less = ($entry['base'] - $own) / $entry['portion'];
+
+            if (abs($less - round($less)) <= self::TOLERANCE) {
+                $fill = (int) round($less);
+                $own = $entry['base'];
+            }
+        }
+
+        for ($i = $entry['portions'] - 1; $i >= 0 && $fill > 0; $i--) {
+            if (!isset($parts[$i])) {
+                $parts[$i] = $own <= self::TOLERANCE ? $wholeSwap : 0;
+                $fill--;
+            }
+        }
+
+        $left = round($own - count($parts) * $entry['portion'], 4);
+
+        // Sin nada propio (todas quitadas, o lo que quedaba bajado a cero) sale completo
+        if (count($parts) === $entry['portions'] || $left <= self::TOLERANCE) {
+            for ($i = 0; $i < $entry['portions']; $i++) {
+                $parts[$i] ??= 0;
+            }
+
+            $left = 0;
+        }
+
+        ksort($parts);
+
+        return [$parts, (float) $left];
     }
 
     /**
@@ -267,8 +367,10 @@ class PicadaComposer
                     'base_quantity' => $line['base'],
                     'quantity' => $line['quantity'],
                     'unit_value' => $line['unit_value'],
-                    'replaced_by_item_id' => $line['replaced_by'],
-                    'replaced_quantity' => $line['replaced_quantity'],
+                    // Completo en las columnas de siempre; por porciones, en swaps
+                    'replaced_by_item_id' => $line['parts'] ? null : ($line['swaps'][0]['to'] ?? null),
+                    'replaced_quantity' => $line['parts'] || empty($line['swaps'][0]['to']) ? null : $line['swaps'][0]['added'],
+                    'swaps' => $line['parts'] ? $line['swaps'] : null,
                 ]);
             }
         }
@@ -299,26 +401,40 @@ class PicadaComposer
     public function selectionFrom(OrderDetail $detail): array
     {
         $components = $detail->components;
-
-        $swaps = $components->whereNotNull('replaced_by_item_id')
-            ->mapWithKeys(fn ($c) => [(int) $c->inventory_item_id => (int) $c->replaced_by_item_id])
-            ->all();
+        $groups = $components->mapWithKeys(fn ($c) => [(int) $c->inventory_item_id => $c->swapGroups()])->all();
 
         $qty = [];
+        $swaps = [];
+        $parts = [];
 
         foreach ($components as $component) {
-            $fromSwaps = $components
-                ->where('replaced_by_item_id', $component->inventory_item_id)
-                ->sum('replaced_quantity');
+            $itemId = (int) $component->inventory_item_id;
+            $own = $component->quantity - self::received($groups, $itemId);
 
-            $own = round($component->quantity - $fromSwaps, 4);
+            foreach ($groups[$itemId] as $group) {
+                if (isset($group['parts'])) {
+                    $own += $group['quantity'];
+
+                    foreach ($group['parts'] as $i) {
+                        $parts[$itemId][$i] = (int) $group['to'];
+                    }
+                } elseif ($group['to']) {
+                    $swaps[$itemId] = $group['to'];
+                }
+            }
 
             if (abs($own - $component->base_quantity) > self::TOLERANCE) {
-                $qty[(int) $component->inventory_item_id] = $own;
+                $qty[$itemId] = round($own, 4);
             }
         }
 
-        return ['qty' => $qty, 'swaps' => $swaps];
+        return ['qty' => $qty, 'swaps' => $swaps, 'parts' => $parts];
+    }
+
+    /** Cantidad que le llegó a $itemId por reemplazos. $groups: swaps por componente. */
+    public static function received(array $groups, int $itemId): float
+    {
+        return (float) collect($groups)->flatten(1)->where('to', $itemId)->sum('added');
     }
 
     /**
@@ -328,22 +444,32 @@ class PicadaComposer
     public function describe(array $components): array
     {
         $byItem = collect($components)->keyBy('inventory_item_id');
+        $groups = $byItem->map(fn ($c) => $c['swaps'])->all();
         $lines = [];
 
         foreach ($components as $c) {
-            if ($c['base_quantity'] > 0 && $c['quantity'] <= 0) {
-                $target = $c['replaced_by_item_id'] ? $byItem->get($c['replaced_by_item_id']) : null;
+            // Salió completo por una sola cosa: sin cantidad. Si no, cuántas porciones
+            $whole = $c['quantity'] <= 0 && count($c['swaps']) === 1;
 
-                $lines[] = 'SIN ' . $c['name'] . ($target ? ' x ' . $target['name'] : '');
+            foreach ($c['swaps'] as $group) {
+                $target = $group['to'] ? $byItem->get($group['to']) : null;
+
+                $what = match (true) {
+                    $whole => $c['name'],
+                    self::byValue($c['unit']) => $group['count'] . ($group['count'] > 1 ? ' porciones de ' : ' porción de ') . $c['name'],
+                    default => trim(self::formatQuantity($group['quantity'], '')) . ' ' . $c['name'],
+                };
+
+                $lines[] = 'SIN ' . $what . ($target ? ' x ' . $target['name'] : '');
             }
         }
 
         foreach ($components as $c) {
-            // Lo que llegó por reemplazo ya quedó dicho en el "SIN"
-            $own = $c['quantity'] - collect($components)
-                ->where('replaced_by_item_id', $c['inventory_item_id'])
-                ->sum('replaced_quantity');
-            $diff = $own - $c['base_quantity'];
+            // Lo que llegó por reemplazo y lo que se quitó ya quedó dicho en el "SIN"
+            $diff = $c['quantity']
+                - self::received($groups, (int) $c['inventory_item_id'])
+                + collect($c['swaps'])->sum('quantity')
+                - $c['base_quantity'];
 
             if ($c['quantity'] <= 0 || abs($diff) <= self::TOLERANCE * 10) {
                 continue;
@@ -391,10 +517,10 @@ class PicadaComposer
         return $unit !== 'und';
     }
 
-    /** Pesos de más o de menos sobre lo normal, sin contar reemplazos. */
+    /** Pesos de más o de menos sobre lo normal, sin contar reemplazos ni porciones quitadas. */
     public static function extraValue(array $line): float
     {
-        return self::roundMoney(($line['own'] - $line['base']) * $line['unit_value']);
+        return self::roundMoney(($line['own'] + $line['removed_quantity'] - $line['base']) * $line['unit_value']);
     }
 
     public static function unitLabel($unit): string
@@ -406,28 +532,36 @@ class PicadaComposer
         };
     }
 
-    private function entry(string $name, $unit, float $base, ?float $unitValue, float $step, bool $fixed = false): array
+    private function entry(string $name, $unit, float $base, ?float $unitValue, float $step, bool $fixed = false, ?float $portion = null): array
     {
         $hasValue = $unitValue !== null && $unitValue > 0;
+        $locked = !$hasValue || $fixed;
+
+        // Porciones que se cambian por separado: lo que va por unidades, de a
+        // una; por peso, según la porción configurada (rellena: 280 g). Sólo si
+        // la cantidad de la ficha es exactamente 2 o más porciones.
+        $portion = $portion > 0 ? $portion : (self::byValue(self::unitLabel($unit)) ? 0 : 1);
+        $portions = !$locked && $portion > 0 ? $base / $portion : 0;
+        $portions = $portions >= 2 - self::TOLERANCE && abs($portions - round($portions)) <= self::TOLERANCE ? (int) round($portions) : 0;
 
         return [
+            'portions' => $portions,
+            'portion' => $portions ? (float) $portion : 0.0,
             'name' => trim($name),
             'unit_id' => $unit->id,
             'unit' => self::unitLabel($unit),
             'base' => round($base, 4),
             'unit_value' => $hasValue ? $unitValue : null,
             'step' => $step > 0 ? $step : 1,
-            'locked' => !$hasValue || $fixed,
+            'locked' => $locked,
             'fixed' => $hasValue && $fixed,
         ];
     }
 
-    private function canSwap(array $lines, int $from, int $to): bool
+    private function canReceive(array $lines, int $from, int $to): bool
     {
         return $from !== $to
-            && isset($lines[$from], $lines[$to])
-            && $lines[$from]['removed']
-            && !$lines[$from]['locked']
+            && isset($lines[$to])
             && !$lines[$to]['locked']
             && !$lines[$to]['removed'];
     }

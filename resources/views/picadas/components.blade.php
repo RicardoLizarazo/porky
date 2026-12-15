@@ -183,6 +183,17 @@
                             </div>
                         </div>
 
+                        <div class="form-group">
+                            <label>Porción que se cambia por separado <small class="text-muted">(opcional)</small></label>
+                            <input type="number" step="any" min="0" placeholder="Ej: 280"
+                                   class="form-control @error('portion_quantity') is-invalid @enderror" wire:model="portion_quantity">
+                            <small class="text-muted">
+                                En la misma unidad. Ej: rellena 280 g; si la picada trae 560 g, el mesero puede cambiar una porción
+                                y dejar la otra. Vacío: lo que va por unidades se separa de a una y lo que va por peso no se separa.
+                            </small>
+                            @error('portion_quantity') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                        </div>
+
                         <div class="form-row">
                             <div class="form-group col-6">
                                 <label>Paso de los botones + y −</label>

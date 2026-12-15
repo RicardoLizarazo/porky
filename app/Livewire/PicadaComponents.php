@@ -28,6 +28,7 @@ class PicadaComponents extends Component
     public $reference_quantity = '';
     public $reference_value = '';
     public $step = 1;
+    public $portion_quantity = '';
     public $is_active = true;
 
     public function mount()
@@ -74,6 +75,7 @@ class PicadaComponents extends Component
         $this->reference_quantity = $component->reference_quantity;
         $this->reference_value = $component->reference_value;
         $this->step = $component->step;
+        $this->portion_quantity = $component->portion_quantity ?? '';
         $this->is_active = $component->is_active;
 
         $this->showForm = true;
@@ -105,6 +107,7 @@ class PicadaComponents extends Component
             'reference_quantity' => 'required|numeric|min:0.0001',
             'reference_value' => 'required|numeric|min:1',
             'step' => 'required|numeric|min:0.01',
+            'portion_quantity' => 'nullable|numeric|min:0.0001',
             'is_active' => 'boolean',
         ], [
             'inventory_item_id.unique' => 'Este producto de inventario ya está configurado como componente.',
@@ -115,7 +118,10 @@ class PicadaComponents extends Component
             'reference_quantity' => 'cantidad',
             'reference_value' => 'valor',
             'step' => 'paso',
+            'portion_quantity' => 'porción',
         ]);
+
+        $data['portion_quantity'] = filled($data['portion_quantity']) ? $data['portion_quantity'] : null;
 
         // Sin conversión a la unidad base no se podría descontar del inventario
         try {

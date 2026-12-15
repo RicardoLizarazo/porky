@@ -385,7 +385,7 @@ class DeliveryReports
             ->whereIn('id', $modifiedIds)
             ->chunkById(500, function ($chunk) use (&$changes) {
                 foreach ($chunk as $detail) {
-                    foreach ($this->changesOf($detail) as [$type, $component, $by, $value]) {
+                    foreach ($this->changesOf($detail) as [$type, $component, $by, $value, $count]) {
                         $key = implode('|', [$detail->product_name, $type, $component, $by]);
 
                         $changes[$key] ??= [
@@ -397,7 +397,7 @@ class DeliveryReports
                             'value' => 0,
                         ];
 
-                        $changes[$key]['times'] += (float) $detail->quantity;
+                        $changes[$key]['times'] += $count * (float) $detail->quantity;
                         $changes[$key]['value'] += $value * (float) $detail->quantity;
                     }
                 }
@@ -438,31 +438,35 @@ class DeliveryReports
     }
 
     /**
-     * Cambios de una línea modificada: [tipo, componente, por, valor en pesos].
-     * Mismo criterio que la descripción corta de la factura.
+     * Cambios de una línea modificada: [tipo, componente, por, valor en pesos,
+     * veces]. Mismo criterio que la descripción corta de la factura. Si la picada
+     * trae varias porciones (2 longanizas), cada una que se cambia cuenta.
      */
     private function changesOf(OrderDetail $detail): array
     {
         $components = $detail->components;
         $byItem = $components->keyBy('inventory_item_id');
+        $groups = $byItem->map(fn ($c) => $c->swapGroups())->all();
         $result = [];
 
         foreach ($components as $c) {
-            if ($c->base_quantity > 0 && $c->quantity <= 0) {
-                $target = $c->replaced_by_item_id ? $byItem->get($c->replaced_by_item_id) : null;
+            foreach ($groups[$c->inventory_item_id] as $group) {
+                $target = $group['to'] ? $byItem->get($group['to']) : null;
 
                 // Valor del cambio: lo que vale el reemplazo menos lo que se quitó
-                $removed = $c->base_quantity * (float) $c->unit_value;
+                $removed = $group['quantity'] * (float) $c->unit_value;
 
                 $result[] = $target
-                    ? ['Cambió', $c->name, $target->name, (float) $c->replaced_quantity * (float) $target->unit_value - $removed]
-                    : ['Quitó', $c->name, '—', -$removed];
+                    ? ['Cambió', $c->name, $target->name, $group['added'] * (float) $target->unit_value - $removed, $group['count']]
+                    : ['Quitó', $c->name, '—', -$removed, $group['count']];
             }
         }
 
         foreach ($components as $c) {
-            $own = $c->quantity - $components->where('replaced_by_item_id', $c->inventory_item_id)->sum('replaced_quantity');
-            $diff = $own - $c->base_quantity;
+            $diff = $c->quantity
+                - PicadaComposer::received($groups, (int) $c->inventory_item_id)
+                + collect($groups[$c->inventory_item_id])->sum('quantity')
+                - $c->base_quantity;
 
             if ($c->quantity <= 0 || abs($diff) <= PicadaComposer::TOLERANCE * 10) {
                 continue;
@@ -472,9 +476,9 @@ class DeliveryReports
             $value = $diff * (float) $c->unit_value;
 
             if ($c->base_quantity <= 0) {
-                $result[] = [$diff > 0 ? 'Aumentó reemplazo' : 'Disminuyó reemplazo', $c->name, '—', $value];
+                $result[] = [$diff > 0 ? 'Aumentó reemplazo' : 'Disminuyó reemplazo', $c->name, '—', $value, 1];
             } else {
-                $result[] = [$diff > 0 ? 'Aumentó' : 'Disminuyó', $c->name, '—', $value];
+                $result[] = [$diff > 0 ? 'Aumentó' : 'Disminuyó', $c->name, '—', $value, 1];
             }
         }
 

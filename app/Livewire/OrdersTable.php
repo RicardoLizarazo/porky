@@ -17,12 +17,23 @@ class OrdersTable extends DataTableComponent
 {
     protected $model = Order::class;
 
+    // Piso donde se registran los pedidos de las vitrinas
+    const VITRINA_FLOOR = 'Vitrina';
+
+    const DEFAULT_ORIGIN = 'web';
+
     public function configure(): void
     {
         $this->setPrimaryKey('id')
             ->setDefaultSort('created_at', 'desc')
             ->setPerPage(25)
             ->setSearchEnabled()
+            ->setSearchPlaceholder('Buscar cliente...')
+            // Los filtros van siempre visibles al lado del buscador, no en el menú desplegable
+            ->setFiltersVisibilityDisabled()
+            ->setFilterPillsDisabled()
+            ->setConfigurableArea('toolbar-left-end', 'orders.table-filters')
+            ->setToolBarAttributes(['class' => 'orders-toolbar', 'default-styling' => true])
             ->setTableWrapperAttributes([
                 'class' => 'table-responsive shadow-sm'
             ])
@@ -151,14 +162,14 @@ class OrdersTable extends DataTableComponent
 
     public function filters(): array
     {
-        $origin = $this->filterComponents['origin'] ?? 'web';
+        $origin = $this->filterComponents['origin'] ?? self::DEFAULT_ORIGIN;
 
         $domiciliario = SelectFilter::make('Domiciliario')
             ->options(['' => 'Todos'] + $this->usersWithOrders('delivery_user_id'))
             ->filter(fn($builder, $value) => $value ? $builder->where('orders.delivery_user_id', $value) : null);
 
         $mesa = SelectFilter::make('Mesa')
-            ->options(['' => 'Todos'] + $this->tableOptions())
+            ->options(['' => 'Todos'] + $this->tableOptions($origin))
             ->filter(fn($builder, $value) => $value ? $builder->where('orders.table_id', $value) : null);
 
         // El mesero es el usuario que abrió la mesa (orders.user_id), igual que en WaiterSalesExport
@@ -166,8 +177,8 @@ class OrdersTable extends DataTableComponent
             ->options(['' => 'Todos'] + $this->usersWithOrders('user_id', onlyTables: true))
             ->filter(fn($builder, $value) => $value ? $builder->where('orders.user_id', $value) : null);
 
-        // Domicilios solo filtran por domiciliario; mesas por mesa y mesero
-        if ($origin === 'mesa') {
+        // Domicilios solo filtran por domiciliario; mesas y vitrinas por mesa y mesero
+        if (in_array($origin, ['mesa', 'vitrina'])) {
             $domiciliario->hiddenFromAll();
         }
 
@@ -181,16 +192,20 @@ class OrdersTable extends DataTableComponent
             // La opción "Todos" no puede ser '' porque rappasoft la trata como vacía y vuelve al default
             SelectFilter::make('Origen', 'origin')
                 ->options([
-                    'todos' => 'Todos',
-                    'web'   => 'Web / Domicilio',
-                    'mesa'  => 'Mesas',
+                    'todos'   => 'Todos',
+                    'web'     => 'Web / Domicilio',
+                    'mesa'    => 'Mesas',
+                    'vitrina' => 'Vitrinas',
                 ])
-                ->setFilterDefaultValue('web')
+                ->setFilterDefaultValue(self::DEFAULT_ORIGIN)
                 ->filter(function (Builder $builder, string $value) {
                     match ($value) {
-                        'mesa'  => $builder->whereNotNull('orders.table_id'),
-                        'web'   => $builder->whereNull('orders.table_id'),
-                        default => null,
+                        'mesa'    => $builder->whereNotNull('orders.table_id')
+                            ->whereDoesntHave('floor', fn($q) => $q->where('name', self::VITRINA_FLOOR)),
+                        'vitrina' => $builder->whereNotNull('orders.table_id')
+                            ->whereHas('floor', fn($q) => $q->where('name', self::VITRINA_FLOOR)),
+                        'web'     => $builder->whereNull('orders.table_id'),
+                        default   => null,
                     };
                 }),
 
@@ -221,14 +236,28 @@ class OrdersTable extends DataTableComponent
             return;
         }
 
-        if ($value === 'mesa') {
+        if (in_array($value, ['mesa', 'vitrina'])) {
             $this->resetFilter('domiciliario');
         }
 
-        if ($value === 'web') {
+        // Las opciones de mesa cambian entre mesas y vitrinas
+        if ($value !== 'todos') {
             $this->resetFilter('mesa');
+        }
+
+        if ($value === 'web') {
             $this->resetFilter('mesero');
         }
+
+        $this->filterCollection = null;
+    }
+
+    // Botón "Limpiar": rappasoft deja el origen vacío, aquí vuelve a su valor por defecto
+    public function clearOrderFilters(): void
+    {
+        $this->setFilterDefaults();
+        $this->setFilter('origin', self::DEFAULT_ORIGIN);
+        $this->resetComputedPage();
 
         $this->filterCollection = null;
     }
@@ -248,10 +277,14 @@ class OrdersTable extends DataTableComponent
             ->toArray();
     }
 
-    // Mesas agrupadas por piso
-    protected function tableOptions(): array
+    // Mesas agrupadas por piso, limitadas a las del origen seleccionado
+    protected function tableOptions(string $origin): array
     {
+        $isVitrina = fn($q) => $q->where('name', self::VITRINA_FLOOR);
+
         return DiningTable::with('floor')
+            ->when($origin === 'mesa', fn($q) => $q->whereDoesntHave('floor', $isVitrina))
+            ->when($origin === 'vitrina', fn($q) => $q->whereHas('floor', $isVitrina))
             ->orderBy('floor_id')
             ->orderBy('name')
             ->get()

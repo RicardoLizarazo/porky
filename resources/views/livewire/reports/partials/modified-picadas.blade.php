@@ -92,6 +92,7 @@
     </div>
 </div>
 <p class="text-muted small">
-    Sólo pedidos entregados. "Veces" cuenta unidades: dos picadas iguales con el mismo cambio suman 2.
+    Sólo pedidos entregados. "Veces" cuenta unidades: dos picadas iguales con el mismo cambio suman 2,
+    y cambiar las dos longanizas de una picada también.
     "Vendidas" cuenta sólo las picadas que tuvieron al menos una modificada.
 </p>

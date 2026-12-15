@@ -20,6 +20,7 @@ class PicadaComponent extends Model
         'reference_quantity',
         'reference_value',
         'step',
+        'portion_quantity',
         'is_active',
     ];
 
@@ -27,6 +28,7 @@ class PicadaComponent extends Model
         'reference_quantity' => 'float',
         'reference_value' => 'float',
         'step' => 'float',
+        'portion_quantity' => 'float',
         'is_active' => 'boolean',
     ];
 

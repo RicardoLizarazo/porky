@@ -35,6 +35,10 @@ class PicadaBuilder extends Component
     #[Locked]
     public array $swaps = [];
 
+    // Porciones quitadas de lo que trae varias: [componente => [porción => reemplazo o 0]]
+    #[Locked]
+    public array $parts = [];
+
     #[On('abrir-picada')]
     public function openBuilder($productId, $ref = null, $selection = [], $notice = null): void
     {
@@ -52,7 +56,9 @@ class PicadaBuilder extends Component
         $this->notice = $notice;
         $this->qty = (array) ($selection['qty'] ?? []);
         $this->swaps = (array) ($selection['swaps'] ?? []);
+        $this->parts = (array) ($selection['parts'] ?? []);
         $this->open = true;
+        $this->normalize();
     }
 
     /** Suma o resta a lo propio de un componente: pesos si va por peso, o unidades. */
@@ -68,6 +74,14 @@ class PicadaBuilder extends Component
 
         if (PicadaComposer::byValue($line['unit'])) {
             $this->setExtra((int) $itemId, $line, PicadaComposer::extraValue($line) + $sign * PicadaComposer::VALUE_STEP);
+            return;
+        }
+
+        // Sumar una unidad cuando hay otra quitada sin cambio es devolver esa
+        $onlyRemoved = array_keys($line['parts'], 0, true);
+
+        if ($sign > 0 && $onlyRemoved) {
+            $this->restorePart($itemId, end($onlyRemoved));
             return;
         }
 
@@ -110,7 +124,33 @@ class PicadaBuilder extends Component
 
     public function restoreComponent($itemId): void
     {
-        unset($this->qty[$itemId], $this->swaps[$itemId]);
+        unset($this->qty[$itemId], $this->swaps[$itemId], $this->parts[$itemId]);
+    }
+
+    /** Quita una de las porciones (una de las 2 longanizas). */
+    public function removePart($itemId, $part): void
+    {
+        $this->parts[(int) $itemId][(int) $part] = 0;
+        $this->normalize();
+    }
+
+    public function restorePart($itemId, $part): void
+    {
+        unset($this->parts[(int) $itemId][(int) $part]);
+        $this->normalize();
+    }
+
+    /** Elige (o quita, si ya estaba elegido) el reemplazo de una porción. */
+    public function swapPart($itemId, $part, $toId): void
+    {
+        if (!isset($this->parts[(int) $itemId][(int) $part])) {
+            return;
+        }
+
+        $current = $this->parts[(int) $itemId][(int) $part];
+        $this->parts[(int) $itemId][(int) $part] = $current == $toId ? 0 : (int) $toId;
+
+        $this->normalize();
     }
 
     /** Elige (o quita, si ya estaba elegido) el reemplazo de un componente. */
@@ -129,6 +169,7 @@ class PicadaBuilder extends Component
     {
         $this->qty = [];
         $this->swaps = [];
+        $this->parts = [];
     }
 
     public function confirm(): void
@@ -165,23 +206,28 @@ class PicadaBuilder extends Component
         $result = $composer->calculate($product, $this->selection());
 
         // Opciones de reemplazo con su equivalencia, para cada componente quitado
+        // (o para cada porción, si trae varias)
         $options = [];
+        $catalog = $composer->catalog($product);
 
         foreach ($result['lines'] as $itemId => $line) {
-            if (!$line['removed'] || $line['locked']) {
+            if ($line['locked'] || (!$line['removed'] && !$line['parts'])) {
                 continue;
             }
 
-            foreach ($composer->catalog($product) as $targetId => $target) {
+            $options[$itemId] = [];
+            $quantity = $line['portions'] ? $line['portion'] : $line['base'];
+
+            foreach ($catalog as $targetId => $target) {
                 $targetRemoved = $result['lines'][$targetId]['removed'] ?? false;
 
                 if ($targetId === $itemId || $target['locked'] || $targetRemoved) {
                     continue;
                 }
 
-                $quantity = $composer->equivalence($line, $target);
+                $added = $composer->equivalence(['base' => $quantity] + $line, $target);
                 $difference = PicadaComposer::roundMoney(
-                    $quantity * $target['unit_value'] - $line['base'] * $line['unit_value']
+                    $added * $target['unit_value'] - $quantity * $line['unit_value']
                 );
 
                 $options[$itemId][$targetId] = [
@@ -189,7 +235,7 @@ class PicadaBuilder extends Component
                     'own' => $target['base'] > 0,
                     'detail' => (PicadaComposer::byValue($target['unit'])
                         ? 'Mismo valor'
-                        : PicadaComposer::formatQuantity($quantity, $target['unit'])
+                        : PicadaComposer::formatQuantity($added, $target['unit'])
                             . ($difference ? ' (' . ($difference > 0 ? '+' : '−') . PicadaComposer::formatMoney(abs($difference)) . ')' : '')),
                 ];
             }
@@ -207,7 +253,7 @@ class PicadaBuilder extends Component
 
     private function setExtra(int $itemId, array $line, float $pesos): void
     {
-        $this->setOwn($itemId, $line['base'] + PicadaComposer::roundMoney($pesos) / $line['unit_value']);
+        $this->setOwn($itemId, $line['base'] - $line['removed_quantity'] + PicadaComposer::roundMoney($pesos) / $line['unit_value']);
     }
 
     private function setOwn(int $itemId, float $value): void
@@ -216,10 +262,12 @@ class PicadaBuilder extends Component
         $line = $this->result()['lines'][$itemId] ?? null;
         $min = $line && $line['base'] <= 0 ? $line['min_own'] : 0;
 
-        $this->qty[$itemId] = max($min, round($value, 4));
+        // Las porciones quitadas se llevan aparte: aquí va lo que queda más ellas
+        $value = max($min, round($value, 4));
+        $this->qty[$itemId] = $value + ($line['removed_quantity'] ?? 0);
 
         // Si vuelve a tener contenido propio, deja de estar reemplazado
-        if ($this->qty[$itemId] > 0) {
+        if ($value > 0) {
             unset($this->swaps[$itemId]);
         }
 
@@ -233,11 +281,12 @@ class PicadaBuilder extends Component
 
         $this->qty = $selection['qty'];
         $this->swaps = $selection['swaps'];
+        $this->parts = $selection['parts'];
     }
 
     private function selection(): array
     {
-        return ['qty' => $this->qty, 'swaps' => $this->swaps];
+        return ['qty' => $this->qty, 'swaps' => $this->swaps, 'parts' => $this->parts];
     }
 
     private function result(): array

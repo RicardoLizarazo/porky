@@ -57,6 +57,85 @@
     .btn-outline-primary:hover {
         transform: scale(1.02);
     }
+
+    /* Barra de la tabla: buscador + filtros en línea + columnas/paginación */
+    .orders-toolbar {
+        gap: .75rem;
+    }
+
+    .orders-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: .4rem;
+        width: 100%;
+    }
+
+    .orders-filters__item {
+        flex: 1 1 130px;
+    }
+
+    .orders-filters__item label {
+        margin-bottom: .25rem !important;
+        font-size: .75rem;
+        font-weight: 600;
+        line-height: 1;
+        color: #6c757d;
+    }
+
+    .orders-filters__item .input-group {
+        margin-bottom: 0 !important;
+    }
+
+    @media (min-width: 768px) {
+        .orders-toolbar {
+            align-items: flex-end;
+        }
+
+        .orders-toolbar > div:first-child {
+            flex: 1 1 0;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: .4rem;
+            min-width: 0;
+        }
+
+        .orders-toolbar > div:last-child {
+            flex: 0 0 auto;
+        }
+
+        /* Los contenedores "desaparecen" para que buscador y filtros compartan la misma fila */
+        .orders-toolbar > div:first-child > .input-group:not(:first-child),
+        .orders-filters {
+            display: contents;
+        }
+
+        .orders-toolbar > div:first-child > .input-group:first-child {
+            flex: 1 1 155px;
+            width: auto;
+            max-width: 260px;
+        }
+
+        .orders-filters__item {
+            flex: 1 1 98px;
+            max-width: 180px;
+        }
+
+        .orders-filters__item--date {
+            flex-basis: 122px;
+        }
+
+        .orders-toolbar .form-control {
+            height: 34px;
+            padding: .25rem .4rem;
+            font-size: .85rem;
+        }
+
+        .orders-filters__clear {
+            height: 34px;
+            padding: 0 .6rem;
+        }
+    }
 </style>
 @endpush
 

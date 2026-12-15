@@ -438,6 +438,16 @@ class Products extends Component
             }
         }
 
+        // Cada producto va una sola vez, con su cantidad total: el inventario y
+        // el armador de picadas lo identifican por producto.
+        collect($this->recipeRows)
+            ->map(fn ($row) => (int) $row['inventory_item_id'])
+            ->duplicates()
+            ->each(fn ($itemId, $index) => $this->addError(
+                "recipeRows.{$index}.inventory_item_id",
+                trim($items[$itemId]->name) . ' ya está en la ficha. Déjalo una sola vez con la cantidad total (ej. 2).'
+            ));
+
         if ($this->getErrorBag()->isNotEmpty()) {
             return;
         }
@@ -446,13 +456,7 @@ class Products extends Component
 
         $product->recipeIngredients()->delete();
 
-        // Evita romper por dos filas con el mismo ingrediente (choca con el
-        // unique de la tabla) — la última fila capturada gana.
-        $rows = collect($this->recipeRows)
-            ->keyBy('inventory_item_id')
-            ->values();
-
-        foreach ($rows as $row) {
+        foreach ($this->recipeRows as $row) {
             RecipeIngredient::create([
                 'product_id' => $product->id,
                 'inventory_item_id' => $row['inventory_item_id'],

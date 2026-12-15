@@ -74,7 +74,7 @@
                                 $selectedUnitId = (int) ($countUnit[$item->id] ?? $item->base_unit_id);
                                 $countedBase = $this->countedBaseFor($item->id);
                             @endphp
-                            <tr>
+                            <tr wire:key="count-row-{{ $item->id }}">
                                 <td>{{ $item->name }}</td>
                                 <td>{{ $item->type_label }}</td>
                                 <td>
@@ -101,10 +101,17 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <input type="number" step="0.0001" min="0"
-                                           class="form-control form-control-sm"
-                                           wire:model.live.debounce.400ms="counted.{{ $item->id }}"
-                                           {{ $isClosed ? 'disabled' : '' }}>
+                                    {{-- Separador de miles "." y decimales "," para evitar
+                                         confusiones al digitar (2.000 = dos mil). --}}
+                                    <div x-data="countedInput({{ $item->id }})">
+                                        <input type="text" inputmode="decimal" autocomplete="off"
+                                               class="form-control form-control-sm text-right"
+                                               placeholder="0"
+                                               x-ref="input"
+                                               x-on:input="onInput($event)"
+                                               x-on:blur="onBlur()"
+                                               {{ $isClosed ? 'disabled' : '' }}>
+                                    </div>
                                     @if($countedBase !== null && $selectedUnitId !== (int) $item->base_unit_id)
                                         <small class="text-muted d-block">= {{ number_format($countedBase, 2) }} {{ $item->baseUnit->abbreviation ?? '' }}</small>
                                     @endif
@@ -152,6 +159,95 @@
 @push('script')
 <script>
     document.addEventListener('livewire:init', () => {
+        /**
+         * Campo "Cantidad contada" con formato colombiano: "." para miles y
+         * "," para decimales (máx. 4). Se formatea mientras se digita y al
+         * servidor se envía el número limpio (2.000 → 2000; 2,5 → 2.5).
+         */
+        Alpine.data('countedInput', (itemId) => ({
+            timer: null,
+
+            init() {
+                this.render(this.$wire.counted[itemId]);
+
+                // Si el servidor cambia la cantidad (p. ej. al cambiar la unidad
+                // de conteo) se refleja en el campo sin pisar lo que se digita.
+                this.$watch(() => this.$wire.counted[itemId], (value) => {
+                    if (this.parse(this.$refs.input.value) !== this.toNumber(value)) {
+                        this.render(value);
+                    }
+                });
+            },
+
+            toNumber(value) {
+                if (value === null || value === undefined || value === '') return null;
+                const n = Number(value);
+                return isNaN(n) ? null : n;
+            },
+
+            groupThousands(digits) {
+                return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+            },
+
+            format(value) {
+                const n = this.toNumber(value);
+                if (n === null) return '';
+                const [intPart, decPart] = n.toFixed(4).replace(/\.?0+$/, '').split('.');
+                return this.groupThousands(intPart) + (decPart ? ',' + decPart : '');
+            },
+
+            parse(text) {
+                const clean = String(text ?? '').replace(/\./g, '').replace(',', '.').trim();
+                if (clean === '' || clean === '.') return null;
+                const n = Number(clean);
+                return isNaN(n) ? null : n;
+            },
+
+            render(value) {
+                this.$refs.input.value = this.format(value);
+            },
+
+            onInput(event) {
+                const el = event.target;
+                const raw = el.value;
+
+                // Cuántos dígitos/comas hay antes del cursor, para devolverlo
+                // al mismo sitio después de reformatear.
+                const before = raw.slice(0, el.selectionStart).replace(/[^\d,]/g, '').length;
+
+                const clean = raw.replace(/[^\d,]/g, '');
+                const comma = clean.indexOf(',');
+                const intPart = comma === -1 ? clean : clean.slice(0, comma);
+                const decPart = comma === -1 ? null : clean.slice(comma + 1).replace(/,/g, '').slice(0, 4);
+
+                const formatted = this.groupThousands(intPart) + (decPart !== null ? ',' + decPart : '');
+                el.value = formatted;
+
+                let pos = 0, seen = 0;
+                while (pos < formatted.length && seen < before) {
+                    if (/[\d,]/.test(formatted[pos])) seen++;
+                    pos++;
+                }
+                el.setSelectionRange(pos, pos);
+
+                clearTimeout(this.timer);
+                this.timer = setTimeout(() => this.push(), 400);
+            },
+
+            onBlur() {
+                clearTimeout(this.timer);
+                this.push();
+                this.render(this.parse(this.$refs.input.value));
+            },
+
+            push() {
+                const value = this.parse(this.$refs.input.value);
+                if (value !== this.toNumber(this.$wire.counted[itemId])) {
+                    this.$wire.set('counted.' + itemId, value);
+                }
+            },
+        }));
+
         Livewire.on('counts-saved', () => {
             Swal.fire({ icon: 'success', title: 'Conteo guardado', showConfirmButton: false, timer: 1500 });
         });

@@ -56,6 +56,8 @@
                                     <span class="picada-locked">
                                         <i class="fas fa-lock mr-1"></i>{{ $line['fixed'] ? 'No se cambia' : 'Sin valor configurado' }}
                                     </span>
+                                @elseif($line['portions'])
+                                    {{-- Cada porción tiene su propio botón, abajo --}}
                                 @elseif($isRemoved)
                                     <button type="button" class="picada-btn-restore" wire:click="restoreComponent({{ $itemId }})">
                                         <i class="fas fa-undo mr-1"></i>Devolver
@@ -66,6 +68,46 @@
                                     </button>
                                 @endif
                             </div>
+
+                            {{-- Trae varias (2 longanizas): cada una se quita o se cambia aparte --}}
+                            @for($part = 0; $part < $line['portions']; $part++)
+                                @php $partRemoved = isset($line['parts'][$part]); @endphp
+
+                                <div class="picada-part {{ $partRemoved ? 'is-removed' : '' }}" wire:key="part-{{ $itemId }}-{{ $part }}">
+                                    <div class="picada-row-top">
+                                        <div class="picada-part-name">
+                                            {{ $byValue ? 'Porción' : $line['name'] }} {{ $part + 1 }} de {{ $line['portions'] }}
+                                            <small>{{ PicadaComposer::formatMoney($line['portion'] * $line['unit_value']) }}</small>
+                                        </div>
+
+                                        @if($partRemoved)
+                                            <button type="button" class="picada-btn-restore" wire:click="restorePart({{ $itemId }}, {{ $part }})">
+                                                <i class="fas fa-undo mr-1"></i>Devolver
+                                            </button>
+                                        @else
+                                            <button type="button" class="picada-btn-remove" wire:click="removePart({{ $itemId }}, {{ $part }})">
+                                                <i class="fas fa-trash-alt mr-1"></i>Quitar
+                                            </button>
+                                        @endif
+                                    </div>
+
+                                    @if($partRemoved && !empty($options[$itemId]))
+                                        <div class="picada-swap">
+                                            <small>Cambiar por… Si no eliges, se descuenta del valor.</small>
+                                            <div class="picada-chips">
+                                                @foreach($options[$itemId] as $targetId => $option)
+                                                    <button type="button"
+                                                            class="picada-chip {{ $line['parts'][$part] === $targetId ? 'active' : '' }}"
+                                                            wire:click="swapPart({{ $itemId }}, {{ $part }}, {{ $targetId }})">
+                                                        {{ $option['name'] }}
+                                                        <strong>{{ $option['detail'] }}</strong>
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    @endif
+                                </div>
+                            @endfor
 
                             @if(!$line['locked'] && !$isRemoved)
                                 <div class="picada-qty">
@@ -97,7 +139,7 @@
                                 </div>
                             @endif
 
-                            @if($isRemoved && !empty($options[$itemId]))
+                            @if($isRemoved && !$line['portions'] && !empty($options[$itemId]))
                                 <div class="picada-swap">
                                     <small>
                                         Cambiar por
@@ -108,7 +150,7 @@
                                     <div class="picada-chips">
                                         @foreach($options[$itemId] as $targetId => $option)
                                             <button type="button"
-                                                    class="picada-chip {{ $line['replaced_by'] === $targetId ? 'active' : '' }}"
+                                                    class="picada-chip {{ ($line['swaps'][0]['to'] ?? null) === $targetId ? 'active' : '' }}"
                                                     wire:click="swap({{ $itemId }}, {{ $targetId }})">
                                                 {{ $option['name'] }}
                                                 <strong>{{ $option['detail'] }}</strong>
@@ -235,6 +277,12 @@
 .picada-row.is-changed { border-color: #f9a825; background: #fffdf3; }
 .picada-row.is-removed { border-color: #e57373; background: #fff5f5; }
 .picada-row.is-removed .picada-name { text-decoration: line-through; color: #a33; }
+
+.picada-part { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--brand-border, #f1d2bd); border-radius: 10px; background: #fff; }
+.picada-part.is-removed { border-color: #e57373; background: #fff5f5; }
+.picada-part-name { font-weight: 700; font-size: .92rem; }
+.picada-part-name small { display: block; font-weight: 400; color: #777; }
+.picada-part.is-removed .picada-part-name { text-decoration: line-through; color: #a33; }
 
 .picada-row-top {
     display: flex;

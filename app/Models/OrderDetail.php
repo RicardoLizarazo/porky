@@ -83,8 +83,7 @@ class OrderDetail extends Model
             'unit_value' => (float) $c->unit_value,
             'base_quantity' => $c->base_quantity,
             'quantity' => $c->quantity,
-            'replaced_by_item_id' => $c->replaced_by_item_id,
-            'replaced_quantity' => $c->replaced_quantity,
+            'swaps' => $c->swapGroups(),
         ])->all();
     }
 
