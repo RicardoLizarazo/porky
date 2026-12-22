@@ -20,9 +20,20 @@
         <div class="col-12">
             @include('orders.edit')
             @include('orders.view')
+            @include('orders.close-delivery')
             <div class="card">
-                <div class="card-header">
-                    <h3>Pedidos</h3>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center">
+                    <h3 class="mb-0">Pedidos</h3>
+
+                    {{-- Cierre del día de domicilios para la térmica --}}
+                    <form action="{{ route('delivery-close.print') }}" method="GET" target="_blank"
+                          class="form-inline mt-2 mt-md-0" style="gap:.4rem;">
+                        <input type="date" name="date" value="{{ now()->toDateString() }}"
+                               class="form-control form-control-sm" title="Día del cierre">
+                        <button type="submit" class="btn btn-sm btn-outline-dark">
+                            <i class="fas fa-print mr-1"></i> Imprimir cierre de domicilios
+                        </button>
+                    </form>
                 </div>
 
                 <div class="card-body">
@@ -46,6 +57,85 @@
     .btn-outline-primary:hover {
         transform: scale(1.02);
     }
+
+    /* Barra de la tabla: buscador + filtros en línea + columnas/paginación */
+    .orders-toolbar {
+        gap: .75rem;
+    }
+
+    .orders-filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: .4rem;
+        width: 100%;
+    }
+
+    .orders-filters__item {
+        flex: 1 1 130px;
+    }
+
+    .orders-filters__item label {
+        margin-bottom: .25rem !important;
+        font-size: .75rem;
+        font-weight: 600;
+        line-height: 1;
+        color: #6c757d;
+    }
+
+    .orders-filters__item .input-group {
+        margin-bottom: 0 !important;
+    }
+
+    @media (min-width: 768px) {
+        .orders-toolbar {
+            align-items: flex-end;
+        }
+
+        .orders-toolbar > div:first-child {
+            flex: 1 1 0;
+            flex-wrap: wrap;
+            align-items: flex-end;
+            gap: .4rem;
+            min-width: 0;
+        }
+
+        .orders-toolbar > div:last-child {
+            flex: 0 0 auto;
+        }
+
+        /* Los contenedores "desaparecen" para que buscador y filtros compartan la misma fila */
+        .orders-toolbar > div:first-child > .input-group:not(:first-child),
+        .orders-filters {
+            display: contents;
+        }
+
+        .orders-toolbar > div:first-child > .input-group:first-child {
+            flex: 1 1 155px;
+            width: auto;
+            max-width: 260px;
+        }
+
+        .orders-filters__item {
+            flex: 1 1 98px;
+            max-width: 180px;
+        }
+
+        .orders-filters__item--date {
+            flex-basis: 122px;
+        }
+
+        .orders-toolbar .form-control {
+            height: 34px;
+            padding: .25rem .4rem;
+            font-size: .85rem;
+        }
+
+        .orders-filters__clear {
+            height: 34px;
+            padding: 0 .6rem;
+        }
+    }
 </style>
 @endpush
 
@@ -65,6 +155,15 @@
                   showConfirmButton: false,
                   timer: 1500
                 })
+            });
+
+            Livewire.on('open-close-delivery-modal', () => {
+                window.dispatchEvent(new CustomEvent('toggle-loading', { detail: false }));
+                $('#modal-close-delivery').modal();
+            });
+
+            Livewire.on('close-delivery-done', () => {
+                $('#modal-close-delivery').modal('hide');
             });
 
             Livewire.on('open-view-modal', () => {

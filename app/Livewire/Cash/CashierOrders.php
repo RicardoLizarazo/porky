@@ -15,6 +15,10 @@ use Livewire\Attributes\On;
 
 class CashierOrders extends Component
 {
+    // Métodos de pago disponibles en el modal de cobro. Cada uno solo puede
+    // usarse una vez por cobro (no se permiten dos filas del mismo método).
+    public const PAYMENT_METHODS = ['Efectivo', 'Nequi', 'Daviplata', 'QR'];
+
     public $order;
 
     // ID de la CashSession que el usuario tiene activa/seleccionada en las pestañas
@@ -165,8 +169,18 @@ class CashierOrders extends Component
 
     public function addPayment()
     {
+        $usedMethods = collect($this->payments)->pluck('payment_method')->all();
+
+        // No queda ningún método disponible para agregar (los 4 ya están en uso)
+        $nextMethod = collect(self::PAYMENT_METHODS)
+            ->first(fn ($method) => ! in_array($method, $usedMethods, true));
+
+        if (! $nextMethod) {
+            return;
+        }
+
         $this->payments[] = [
-            'payment_method' => 'Efectivo',
+            'payment_method' => $nextMethod,
             'amount' => 0,
         ];
     }
@@ -214,20 +228,21 @@ class CashierOrders extends Component
     
             /*
             |--------------------------------------------------------------------------
-            | VALIDAR SOLO UN PAGO EN EFECTIVO
+            | VALIDAR QUE NO SE REPITA UN MISMO MÉTODO DE PAGO
             |--------------------------------------------------------------------------
             */
-    
-            if (
-                $payments
-                    ->where('payment_method', 'Efectivo')
-                    ->count() > 1
-            ) {
+
+            $duplicatedMethod = $payments
+                ->pluck('payment_method')
+                ->duplicates()
+                ->first();
+
+            if ($duplicatedMethod) {
                 $this->addError(
                     'payments',
-                    'Solo puede existir un pago en efectivo.'
+                    "Solo puede existir un pago en {$duplicatedMethod}."
                 );
-    
+
                 return;
             }
     
@@ -342,8 +357,22 @@ class CashierOrders extends Component
             |--------------------------------------------------------------------------
             */
     
-            DB::transaction(function () use ($session, $payments) {
-    
+            $alreadyPaid = DB::transaction(function () use ($session, $payments) {
+
+                /*
+                | Bloqueo de fila: si llegan dos peticiones de cobro simultáneas
+                | (doble clic), la segunda espera aquí hasta que la primera
+                | termine y luego ve el pedido ya pagado, sin duplicar pagos.
+                */
+                $lockedOrder = Order::query()
+                    ->whereKey($this->order->id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $lockedOrder || $lockedOrder->is_paid) {
+                    return true;
+                }
+
                 foreach ($payments as $payment) {
     
                     CashPayment::create([
@@ -416,8 +445,23 @@ class CashierOrders extends Component
     
                     $this->order->diningTable?->releaseWithMerges();
                 }
+
+                return false;
             });
-    
+
+            if ($alreadyPaid) {
+
+                $this->dispatch('close-payment-modal');
+
+                $this->dispatch(
+                    'swal',
+                    icon: 'info',
+                    title: 'Este pedido ya fue cobrado.'
+                );
+
+                return;
+            }
+
             $this->dispatch('close-payment-modal');
     
             $this->dispatch(

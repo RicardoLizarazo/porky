@@ -1,7 +1,7 @@
 <div class="btn-group action-group" role="group">
 
     {{-- 👁️ VER --}}
-    <button 
+    <button
         @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('view-order', { id: {{ $row->id }} })"
         class="btn action-btn action-view"
         title="Ver detalle"
@@ -12,7 +12,7 @@
 
     {{-- ✏️ EDITAR --}}
     @if(in_array($row->status_id, [1, 2]))
-        <button 
+        <button
             @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('edit-order', { id: {{ $row->id }} })"
             class="btn action-btn action-edit"
             title="Editar pedido"
@@ -24,7 +24,7 @@
 
     {{-- 🔄 CAMBIAR ESTADO --}}
     <div class="btn-group">
-        <button 
+        <button
             class="btn action-btn action-warning dropdown-toggle"
             data-toggle="dropdown"
             title="Cambiar estado"
@@ -34,13 +34,21 @@
 
         <div class="dropdown-menu shadow-lg">
             @foreach(\App\Models\StatusOrder::all() as $status)
-                <a 
-                    href="#" 
+                @php
+                    // Un domicilio se marca Entregado eligiendo el medio de pago
+                    $closesDelivery = $status->id == \App\Models\Order::STATUS_DELIVERED && is_null($row->table_id);
+                @endphp
+                <a
+                    href="#"
                     class="dropdown-item d-flex justify-content-between"
-                    wire:click.prevent="$dispatch('change-status', { 
-                        id: {{ $row->id }}, 
-                        status: {{ $status->id }} 
-                    })"
+                    @if($closesDelivery)
+                        wire:click.prevent="$dispatch('close-delivery', { id: {{ $row->id }} })"
+                    @else
+                        wire:click.prevent="$dispatch('change-status', {
+                            id: {{ $row->id }},
+                            status: {{ $status->id }}
+                        })"
+                    @endif
                 >
                     <span>{{ $status->name }}</span>
 
@@ -65,7 +73,7 @@
     @endphp
 
     <div class="btn-group">
-        <button 
+        <button
             class="btn action-btn {{ $row->delivery_user_id ? 'action-success' : 'action-info' }} dropdown-toggle"
             data-toggle="dropdown"
             title="Asignar domiciliario"
@@ -76,12 +84,12 @@
         <div class="dropdown-menu shadow-lg">
 
             {{-- Quitar asignación --}}
-            <a 
+            <a
                 href="#"
                 class="dropdown-item text-danger"
-                wire:click.prevent="$dispatch('change-delivery', { 
-                    id: {{ $row->id }}, 
-                    delivery: null 
+                wire:click.prevent="$dispatch('change-delivery', {
+                    id: {{ $row->id }},
+                    delivery: null
                 })"
             >
                 ❌ Quitar asignación
@@ -91,12 +99,12 @@
 
             {{-- Lista --}}
             @foreach($deliveryUsers as $id => $name)
-                <a 
+                <a
                     href="#"
                     class="dropdown-item d-flex justify-content-between"
-                    wire:click.prevent="$dispatch('change-delivery', { 
-                        id: {{ $row->id }}, 
-                        delivery: {{ $id }} 
+                    wire:click.prevent="$dispatch('change-delivery', {
+                        id: {{ $row->id }},
+                        delivery: {{ $id }}
                     })"
                 >
                     <span>{{ $name }}</span>
@@ -110,40 +118,22 @@
         </div>
     </div>
 
-    {{-- 💳 MÉTODO DE PAGO --}}
-    <div class="btn-group">
-        <button 
-            class="btn action-btn action-payment dropdown-toggle"
-            data-toggle="dropdown"
-            title="Cambiar método de pago"
+    {{-- 💳 MEDIOS DE PAGO (sólo domicilios; las mesas se cobran en caja) --}}
+    @if(is_null($row->table_id))
+        <button
+            @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('edit-payments', { id: {{ $row->id }} })"
+            class="btn action-btn action-payment"
+            title="Medios de pago{{ $row->payment_method ? ': ' . $row->payment_method : '' }}"
+            data-toggle="tooltip"
         >
             <i class="fas fa-credit-card"></i>
         </button>
-
-        <div class="dropdown-menu shadow-lg">
-            @foreach(['Efectivo', 'Transferencia', 'Nequi', 'Daviplata', 'QR'] as $method)
-                <a 
-                    href="#"
-                    class="dropdown-item d-flex justify-content-between"
-                    wire:click.prevent="$dispatch('change-payment', { 
-                        id: {{ $row->id }}, 
-                        payment: '{{ $method }}' 
-                    })"
-                >
-                    <span>{{ $method }}</span>
-
-                    @if($row->payment_method === $method)
-                        <i class="fas fa-check text-success"></i>
-                    @endif
-                </a>
-            @endforeach
-        </div>
-    </div>
+    @endif
 
     {{-- 🧾 TICKET --}}
-    <a 
-        href="{{ route('orders.ticket', $row->id) }}" 
-        target="_blank" 
+    <a
+        href="{{ route('orders.ticket', $row->id) }}"
+        target="_blank"
         class="btn action-btn action-dark"
         title="Imprimir ticket"
     >
@@ -152,7 +142,7 @@
 
     {{-- ❌ ELIMINAR --}}
     @if($row->status_id == 1)
-        <button 
+        <button
             wire:click="$dispatch('delete', {{ $row->id }})"
             class="btn action-btn action-danger"
             title="Eliminar pedido"

@@ -9,6 +9,16 @@
         </button>
     @endcan
 
+    @can('purchases.create')
+        <button @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('duplicate', { id: {{ $purchase->id }} })"
+            class="btn btn-cef btn-cef-create"
+            title="Duplicar (usar como plantilla)"
+            data-toggle="tooltip"
+        >
+            <i class="fas fa-copy"></i>
+        </button>
+    @endcan
+
     @if($purchase->status === 'draft')
         @can('purchases.create')
             <button @click="window.dispatchEvent(new CustomEvent('toggle-loading', { detail: true })); $dispatch('edit', { id: {{ $purchase->id }} })"
@@ -37,6 +47,18 @@
                 data-toggle="tooltip"
             >
                 <i class="fas fa-trash-alt"></i>
+            </button>
+        @endcan
+    @endif
+
+    @if($purchase->status === 'confirmed')
+        @can('purchases.void')
+            <button wire:click="$dispatch('confirmVoidPurchase', { id: {{ $purchase->id }} })"
+                class="btn btn-cef btn-cef-delete"
+                title="Anular"
+                data-toggle="tooltip"
+            >
+                <i class="fas fa-ban"></i>
             </button>
         @endcan
     @endif

@@ -30,7 +30,10 @@
 @section('content')
     <livewire:menu></livewire:menu>
     <livewire:cart />
-    <livewire:cart-floating />         
+    <livewire:cart-floating />
+    @if(auth('web')->check() && !auth('customer')->check())
+        <livewire:picada-builder />
+    @endif         
 @stop
 
 @section('footer')

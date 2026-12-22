@@ -61,6 +61,7 @@ class Order extends Model
         'document_number',
 
         'payment_method',
+        'delivery_payment_method_id',
 
         'is_paid',
         'paid_at',
@@ -235,6 +236,18 @@ class Order extends Model
         return $this->belongsTo(TypeOrder::class);
     }
 
+    // Medio de pago principal (el de mayor valor) de un domicilio
+    public function deliveryPaymentMethod()
+    {
+        return $this->belongsTo(DeliveryPaymentMethod::class);
+    }
+
+    // Pagos de un domicilio: uno o varios medios con su valor
+    public function deliveryPayments()
+    {
+        return $this->hasMany(OrderDeliveryPayment::class)->orderByDesc('amount')->orderBy('id');
+    }
+
     // Pagos
     public function payments()
     {
@@ -354,6 +367,7 @@ class Order extends Model
             'orders.document_number',
 
             'orders.payment_method',
+            'orders.delivery_payment_method_id',
 
             'orders.is_paid',
             'orders.paid_at',

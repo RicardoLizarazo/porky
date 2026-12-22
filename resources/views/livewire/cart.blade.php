@@ -15,9 +15,9 @@
 
         <div class="cart-body">
 
-            @forelse($this->cart as $item)
+            @forelse($this->cart as $key => $item)
 
-                <div class="cart-item">
+                <div class="cart-item" wire:key="cart-item-{{ $key }}">
 
                     <img src="{{ $item['image'] 
                         ? asset('storage/'.$item['image']) 
@@ -35,12 +35,25 @@
                                 Empaque: ${{ number_format($item['packaging_cost']) }}
                             </small>
                         @endif
+
+                        @foreach($item['modifications'] ?? [] as $change)
+                            <div class="picada-changes">
+                                <i class="fas fa-exchange-alt mr-1"></i>{{ $change }}
+                            </div>
+                        @endforeach
+
+                        @if(($item['is_picada'] ?? false) && auth('web')->check() && !auth('customer')->check())
+                            <button type="button" class="btn-armar-picada" wire:click="customizePicada('{{ $key }}')">
+                                <i class="fas fa-utensils"></i>
+                                {{ empty($item['modifications']) ? 'Armar picada' : 'Cambiar contenido' }}
+                            </button>
+                        @endif
                     </div>
 
                     <div class="qty-control-modern">
-                        <button wire:click="remove({{ $item['id'] }})">−</button>
+                        <button wire:click="remove('{{ $key }}')">−</button>
                         <span>{{ $item['quantity'] }}</span>
-                        <button wire:click="add({{ $item['id'] }})">+</button>
+                        <button wire:click="add('{{ $key }}')">+</button>
                     </div>
 
                 </div>

@@ -8,6 +8,8 @@
                     {{ $readOnly ? 'Detalle de Compra' : 'Editar Compra' }}
                     @if($status === 'confirmed')
                         <span class="badge badge-success ml-2">Confirmada</span>
+                    @elseif($status === 'voided')
+                        <span class="badge badge-secondary ml-2">Anulada</span>
                     @elseif($status)
                         <span class="badge badge-warning ml-2">Borrador</span>
                     @endif
@@ -20,18 +22,20 @@
             <form wire:submit.prevent="update">
                 <div class="modal-body">
 
+                    @if($status === 'voided')
+                        <div class="alert alert-secondary">
+                            <strong>Esta compra fue anulada</strong>
+                            @if($voidedAt) el {{ $voidedAt }} @endif
+                            @if($voidedByName) por {{ $voidedByName }} @endif
+                            — el inventario que había entrado fue revertido.
+                        </div>
+                    @endif
+
                     <div class="row">
                         <div class="col-md-4">
                             <label class="font-weight-bold">Proveedor</label>
-                            <select class="form-control @error('supplier_id') is-invalid @enderror"
-                                    wire:model.live="supplier_id"
-                                    {{ $readOnly ? 'disabled' : '' }}>
-                                <option value="">Seleccione...</option>
-                                @foreach($suppliers as $supplier)
-                                    <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
-                                @endforeach
-                            </select>
-                            @error('supplier_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            @include('inventory.purchases._supplier-picker')
+                            @error('supplier_id') <span class="invalid-feedback d-block">{{ $message }}</span> @enderror
                         </div>
 
                         <div class="col-md-4">

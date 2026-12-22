@@ -103,6 +103,15 @@
                                             Agregar
                                         </button>
                                     @endif
+
+                                    {{-- Armar picada: sólo el personal que toma el pedido --}}
+                                    @if($product->is_picada && auth('web')->check() && !auth('customer')->check())
+                                        <button type="button"
+                                                wire:click="$dispatch('abrir-picada', { productId: {{ $product->id }} })"
+                                                class="btn btn-outline-danger btn-sm rounded-pill ml-2">
+                                            <i class="fas fa-utensils"></i> Armar
+                                        </button>
+                                    @endif
                                 @else
                                     <span class="badge badge-secondary">
                                         Cerrado

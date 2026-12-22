@@ -94,6 +94,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/floors', fn() => view('livewire.floors'))->name('floors');
     Route::get('/tables', fn() => view('livewire.tables'))->name('tables');
     Route::get('/cash-registers', fn() => view('livewire.cash-registers'))->name('cash-registers');
+    Route::get('/delivery-payment-methods', fn() => view('livewire.delivery-payment-methods'))->name('delivery-payment-methods');
+    Route::get('/delivery-close/print', [App\Http\Controllers\DeliveryCloseController::class, 'print'])->name('delivery-close.print');
     Route::get('/floor-map', fn() => view('livewire.floor-map'))->name('floor-map');
     Route::get('/categories', fn() => view('livewire.categories'))->name('categories');
     Route::get('/products', fn() => view('livewire.products'))->name('products');
@@ -109,14 +111,29 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/purchases', fn() => view('livewire.inventory.purchases'))->name('purchases');
     Route::get('/purchase-returns', fn() => view('livewire.inventory.purchase-returns'))->name('purchase-returns');
     Route::get('/inventory-movements', fn() => view('livewire.inventory.movements'))->name('inventory-movements');
+    Route::get('/inventory-traceability', fn() => view('livewire.inventory.inventory-traceability'))->name('inventory-traceability');
     Route::get('/price-history', fn() => view('livewire.inventory.price-history'))->name('price-history');
     Route::get('/inventory-sync-issues', fn() => view('livewire.inventory.sync-issues'))->name('inventory-sync-issues');
+    Route::get('/dish-costs', fn() => view('livewire.inventory.dish-costs'))->name('dish-costs');
+    Route::get('/mermas', fn() => view('livewire.inventory.mermas'))->name('mermas');
+    Route::get('/despostes', fn() => view('livewire.inventory.despostes'))->name('despostes');
+    Route::get('/production-batches', fn() => view('livewire.inventory.production-batches'))->name('production-batches');
+
+    // Inventario (Fase 4 — Entrega 5)
+    Route::get('/inventory-weeks', fn() => view('livewire.inventory.inventory-weeks'))->name('inventory-weeks');
+    Route::get('/inventory-weeks/{week}/count', function (\App\Models\InventoryWeek $week) {
+        return view('livewire.inventory.inventory-week-counts', compact('week'));
+    })->name('inventory-weeks.count');
+    Route::get('/inventory-weeks/{inventoryWeek}/count-sheet', [App\Http\Controllers\InventoryWeekController::class, 'countSheet'])->name('inventory-weeks.count-sheet');
+    Route::get('/weekly-profit-report', fn() => view('livewire.inventory.weekly-profit-report'))->name('weekly-profit-report');
+    Route::get('/waste-report', fn() => view('livewire.inventory.waste-report'))->name('waste-report');
 
     Route::get('/pos/{order}', function (\App\Models\Order $order) {
         return view('livewire.pos-order', compact('order'));
     })->name('pos.show');
 
     Route::get('/product-rules', fn() => view('livewire.product-rules'))->name('product-rules');
+    Route::get('/picada-components', fn() => view('livewire.picada-components'))->name('picada-components');
 
     //POS
     Route::get('/cash/open', fn() => view('livewire.cash.open'))->name('cash.open');
@@ -156,6 +173,15 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/table', fn() => view('restaurant-reports.table'))
         ->name('table');
+
+        Route::get('/order-type', fn() => view('restaurant-reports.order-type'))
+        ->name('order-type');
+
+        // Historial de cierres de caja (información financiera sensible: se
+        // valida el permiso también en la ruta, no solo en el menú)
+        Route::get('/cash-closings', fn() => view('restaurant-reports.cash-closing'))
+            ->middleware('can:restaurant_reports.cash_closings')
+            ->name('cash-closings');
     });
 
     Route::get('/routes', function () {return view('routes.index');})->name('routes.index');

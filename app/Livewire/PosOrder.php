@@ -11,8 +11,11 @@ use App\Models\KitchenOrder;
 use App\Models\KitchenOrderDetail;
 use App\Models\DiningTable;
 use App\Services\Inventory\SalesInventorySync;
+use App\Services\Picadas\PicadaComposer;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\On;
 
 class PosOrder extends Component
 {
@@ -81,11 +84,15 @@ class PosOrder extends Component
 
     public function loadCart()
     {
-        $this->cart = OrderDetail::with('product')
+        $this->cart = OrderDetail::with('product', 'components.unit')
 
             ->where('order_id', $this->order->id)
 
             ->get()
+
+            ->append('modification_lines')
+
+            ->makeHidden('components')
 
             ->toArray();
     }
@@ -211,9 +218,11 @@ class PosOrder extends Component
         // cocina Y si tiene exactamente las mismas opciones. Si ya se envió,
         // las unidades nuevas van en una fila aparte, para no mezclar lo ya
         // preparado con lo pendiente.
+        // Una picada modificada tampoco se mezcla con las normales.
         $detail = OrderDetail::where('order_id', $this->order->id)
             ->where('product_id', $productId)
             ->where('sent_to_kitchen', false)
+            ->whereDoesntHave('components')
             ->get()
             ->first(fn ($row) => $this->optionsFromComment($row->comment) === $options);
 
@@ -263,10 +272,176 @@ class PosOrder extends Component
     {
         $detail = OrderDetail::findOrFail($detailId);
 
+        if ($detail->components->isNotEmpty()) {
+            $this->repeatPicada($detail);
+            return;
+        }
+
         $this->addProduct(
             $detail->product_id,
             $this->optionsFromComment($detail->comment)
         );
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | PICADAS A LA MEDIDA
+    |--------------------------------------------------------------------------
+    */
+
+    /** Abre el armador sobre una línea del carrito. */
+    public function customizePicada($detailId)
+    {
+        $detail = $this->findOwnDetail($detailId);
+
+        if ($detail->sent_to_kitchen) {
+            $this->dispatch('picada-error', message: 'Esta picada ya se envió a cocina.');
+            return;
+        }
+
+        $this->dispatch(
+            'abrir-picada',
+            productId: $detail->product_id,
+            ref: (string) $detail->id,
+            selection: (new PicadaComposer())->selectionFrom($detail),
+            notice: $detail->quantity > 1
+                ? "Hay {$detail->quantity} iguales: el cambio se aplica a una sola."
+                : null,
+        );
+    }
+
+    /** Resultado del armador: ref = línea del carrito, o null si es nueva. */
+    #[On('picada-armada')]
+    public function savePicada($productId, $ref, $selection)
+    {
+        $composer = new PicadaComposer();
+
+        try {
+            DB::transaction(function () use ($composer, $productId, $ref, $selection) {
+
+                $sync = new SalesInventorySync();
+
+                if ($ref === null) {
+                    $product = Product::findOrFail($productId);
+                    $composer->calculateOrFail($product, (array) $selection);
+
+                    $detail = OrderDetail::create([
+                        'order_id'     => $this->order->id,
+                        'product_id'   => $product->id,
+                        'product_name' => $product->name,
+                        'quantity'     => 1,
+                        'price'        => $product->price,
+                        'subtotal'     => $product->price,
+                    ]);
+
+                    $sync->adjustProductStock($detail, 1);
+                    $composer->apply($detail, (array) $selection);
+
+                    return;
+                }
+
+                $detail = $this->findOwnDetail($ref);
+
+                if ($detail->sent_to_kitchen) {
+                    throw new \InvalidArgumentException('Esta picada ya se envió a cocina.');
+                }
+
+                if ($detail->quantity > 1) {
+                    $detail = $this->splitOneUnit($detail);
+                }
+
+                $composer->apply($detail, (array) $selection);
+            });
+        } catch (\InvalidArgumentException $e) {
+            $this->dispatch('picada-error', message: $e->getMessage());
+        }
+
+        $this->refreshOrder();
+    }
+
+    /** Saca una unidad de la línea a una línea aparte, con su mismo contenido. */
+    private function splitOneUnit(OrderDetail $detail): OrderDetail
+    {
+        $sync = new SalesInventorySync();
+        $hadMovements = $sync->hasSaleMovements(OrderDetail::class, $detail->id);
+
+        $packaging = $this->getPackagingQty(['comment' => $detail->comment]);
+        $remaining = $detail->quantity - 1;
+
+        // El empaque que ya no cabe en la línea original se va con la nueva
+        $keptPackaging = min($packaging, $remaining);
+
+        $options = $this->optionsFromComment($detail->comment);
+        $note = $this->noteFromComment($detail->comment);
+
+        $new = OrderDetail::create([
+            'order_id'     => $detail->order_id,
+            'product_id'   => $detail->product_id,
+            'product_name' => $detail->product_name,
+            'quantity'     => 1,
+            'price'        => $detail->price,
+            'base_price'   => $detail->base_price,
+            'manual_price' => $detail->manual_price,
+            'subtotal'     => $detail->manual_price ?? $detail->price,
+            'comment'      => $this->buildComment($options, $packaging - $keptPackaging, $note),
+        ]);
+
+        (new PicadaComposer())->copy($detail, $new);
+
+        $detail->update([
+            'quantity' => $remaining,
+            'subtotal' => $remaining * ($detail->manual_price ?? $detail->price),
+            'comment'  => $this->buildComment($options, $keptPackaging, $note),
+        ]);
+
+        if ($hadMovements) {
+            $sync->adjustProductStock($detail, -1);
+            $sync->adjustProductStock($new, 1);
+
+            if ($packaging !== $keptPackaging) {
+                $sync->syncLinePackaging($detail, $keptPackaging);
+                $sync->syncLinePackaging($new, $packaging - $keptPackaging);
+            }
+        }
+
+        return $new;
+    }
+
+    /** "+" sobre una picada modificada: otra igual, con el mismo contenido. */
+    private function repeatPicada(OrderDetail $detail): void
+    {
+        DB::transaction(function () use ($detail) {
+
+            if (!$detail->sent_to_kitchen) {
+                $detail->quantity++;
+                $detail->subtotal = $detail->quantity * ($detail->manual_price ?? $detail->price);
+                $detail->save();
+            } else {
+                $original = $detail;
+
+                $detail = OrderDetail::create([
+                    'order_id'     => $original->order_id,
+                    'product_id'   => $original->product_id,
+                    'product_name' => $original->product_name,
+                    'quantity'     => 1,
+                    'price'        => $original->price,
+                    'base_price'   => $original->base_price,
+                    'subtotal'     => $original->price,
+                    'comment'      => $this->buildComment($this->optionsFromComment($original->comment), 0),
+                ]);
+
+                (new PicadaComposer())->copy($original, $detail);
+            }
+
+            (new SalesInventorySync())->adjustProductStock($detail, 1);
+        });
+
+        $this->refreshOrder();
+    }
+
+    private function findOwnDetail($detailId): OrderDetail
+    {
+        return OrderDetail::where('order_id', $this->order->id)->findOrFail($detailId);
     }
 
     /*
@@ -397,10 +572,7 @@ class PosOrder extends Component
 
     public function refreshOrder()
     {
-        $this->cart = OrderDetail::with('product')
-            ->where('order_id', $this->order->id)
-            ->get()
-            ->toArray();
+        $this->loadCart();
 
         $this->updateTotals();
 
@@ -561,6 +733,8 @@ class PosOrder extends Component
 
         $detail->save();
 
+        (new SalesInventorySync())->syncManualPrice($detail);
+
         $this->refreshOrder();
     }
 
@@ -607,12 +781,34 @@ class PosOrder extends Component
 
     /*
     |--------------------------------------------------------------------------
+    | COMENTARIO DEL PEDIDO
+    |--------------------------------------------------------------------------
+    | Nota informativa a nivel de pedido (no por item), guardada en
+    | orders.comment. Se imprime en la factura de mesa (orders.ticket-table)
+    | bajo "Comentarios:", para uso del cliente/mesero, no de cocina.
+    */
+
+    public function updateOrderComment($value)
+    {
+        $comment = trim((string) $value);
+
+        if (mb_strlen($comment) > 250) {
+            $comment = mb_substr($comment, 0, 250);
+        }
+
+        $this->order->update([
+            'comment' => $comment ?: null,
+        ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
     | COCINA
     |--------------------------------------------------------------------------
     */
     public function sendToKitchen()
     {
-        $details = OrderDetail::with('product.kitchenStations')
+        $details = OrderDetail::with('product.kitchenStations', 'components.unit')
             ->where('order_id', $this->order->id)
             ->where('sent_to_kitchen', false)
             ->get();
@@ -701,6 +897,12 @@ class PosOrder extends Component
 
             if (! is_null($detail->manual_price)) {
                 $kitchenComment = 'PRECIO_AJUSTADO=' . (int) $unitPrice
+                    . ($kitchenComment ? '|' . $kitchenComment : '');
+            }
+
+            // Cambios de la picada, para que el plato salga como se pidió
+            if ($detail->modification_lines) {
+                $kitchenComment = 'PICADA=[' . str_replace(['[', ']'], '', implode('; ', $detail->modification_lines)) . ']'
                     . ($kitchenComment ? '|' . $kitchenComment : '');
             }
 

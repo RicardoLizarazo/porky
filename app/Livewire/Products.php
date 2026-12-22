@@ -9,6 +9,7 @@ use App\Models\KitchenStation;
 use App\Models\ProductRule;
 use App\Models\ProductOption;
 use App\Models\InventoryItem;
+use App\Models\RecipeIngredient;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -48,6 +49,10 @@ class Products extends Component
     #[Validate('boolean')]
     public $allow_manual_price = false;
 
+    // Se puede armar a la medida al tomar el pedido (requiere ficha técnica)
+    #[Validate('boolean')]
+    public $is_picada = false;
+
     // Producto de inventario (tipo "reventa") que se descuenta solo al
     // vender este producto, ej. cerveza/gaseosa. Opcional.
     #[Validate('nullable|exists:inventory_items,id')]
@@ -72,6 +77,13 @@ class Products extends Component
     public $optionProductName;
     public $productOptions = [];   // [['id'=>1,'name'=>'Con Dulce']
 
+    // Ficha técnica (receta)
+    public $recipeProductId;
+    public $recipeProductName;
+    public $recipeProductHasInventoryLink = false;
+    public $recipeRows = [];   // [['inventory_item_id'=>, 'unit_id'=>, 'quantity'=>]]
+    public $recipeInventoryItems = [];
+
     public function render()
     {
         return view('restaurante.products.index',[
@@ -81,6 +93,25 @@ class Products extends Component
             'inventoryItems' => InventoryItem::active()
                 ->where('type', InventoryItem::TYPE_RESALE)
                 ->pluck('name', 'id'),
+            'recipeCostPreview' => collect($this->recipeRows)->sum(function ($row) {
+                if (empty($row['inventory_item_id']) || empty($row['unit_id']) || $row['quantity'] === '') {
+                    return 0;
+                }
+
+                $item = collect($this->recipeInventoryItems)->firstWhere('id', (int) $row['inventory_item_id']);
+
+                if (!$item) {
+                    return 0;
+                }
+
+                try {
+                    $factor = $item->factorToBase((int) $row['unit_id']);
+                } catch (\InvalidArgumentException $e) {
+                    return 0;
+                }
+
+                return $item->average_cost * $factor * (float) $row['quantity'];
+            }),
         ]);
     }
 
@@ -97,6 +128,7 @@ class Products extends Component
             'is_visible',
             'is_active',
             'allow_manual_price',
+            'is_picada',
             'inventory_item_id',
             'image',
             'image_preview'
@@ -107,6 +139,7 @@ class Products extends Component
         $this->is_visible = true;
         $this->is_active = true;
         $this->allow_manual_price = false;
+        $this->is_picada = false;
 
         $this->resetValidation();
     }
@@ -137,6 +170,7 @@ class Products extends Component
             'description' => $this->description,
             'packaging_cost' => $this->packaging_cost ?? 0,
             'allow_manual_price' => $this->allow_manual_price,
+            'is_picada' => $this->is_picada,
             'is_visible' => $this->is_visible,
             'is_active' => $this->is_active,
             'image' => $imagePath,
@@ -166,6 +200,7 @@ class Products extends Component
         $this->description = $product->description;
         $this->packaging_cost = $product->packaging_cost;
         $this->allow_manual_price = $product->allow_manual_price;
+        $this->is_picada = $product->is_picada;
         $this->is_visible = $product->is_visible;
         $this->is_active = $product->is_active;
         $this->inventory_item_id = $product->inventory_item_id;
@@ -196,6 +231,7 @@ class Products extends Component
             'description' => $this->description,
             'packaging_cost' => $this->packaging_cost ?? 0,
             'allow_manual_price' => $this->allow_manual_price,
+            'is_picada' => $this->is_picada,
             'is_visible' => $this->is_visible,
             'is_active' => $this->is_active,
             'image' => $imagePath,
@@ -315,5 +351,121 @@ class Products extends Component
     
         $this->dispatch('success');
         $this->dispatch('options-saved');
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | FICHA TÉCNICA (RECETA)
+    |--------------------------------------------------------------------------
+    */
+
+    #[On('product-recipe')]
+    public function manageRecipe($id)
+    {
+        $product = Product::with('recipeIngredients')->findOrFail($id);
+
+        $this->recipeProductId = $product->id;
+        $this->recipeProductName = $product->name;
+        $this->recipeProductHasInventoryLink = (bool) $product->inventory_item_id;
+
+        $this->recipeInventoryItems = InventoryItem::active()
+            ->with('baseUnit', 'itemUnits.unit')
+            ->orderBy('name')
+            ->get();
+
+        $this->recipeRows = $product->recipeIngredients->map(fn ($line) => [
+            'inventory_item_id' => $line->inventory_item_id,
+            'unit_id' => $line->unit_id,
+            'quantity' => $line->quantity,
+        ])->toArray();
+
+        $this->dispatch('open-recipe-modal');
+    }
+
+    public function unitOptionsForRecipeItem($inventoryItemId)
+    {
+        $item = collect($this->recipeInventoryItems)->firstWhere('id', (int) $inventoryItemId);
+
+        if (!$item) {
+            return [];
+        }
+
+        $options = [
+            ['id' => $item->base_unit_id, 'label' => $item->baseUnit->name . ' (' . $item->baseUnit->abbreviation . ')'],
+        ];
+
+        foreach ($item->itemUnits as $itemUnit) {
+            $options[] = [
+                'id' => $itemUnit->unit_id,
+                'label' => $itemUnit->unit->name . ' (' . $itemUnit->unit->abbreviation . ')',
+            ];
+        }
+
+        return $options;
+    }
+
+    public function addRecipeRow()
+    {
+        $this->recipeRows[] = ['inventory_item_id' => '', 'unit_id' => '', 'quantity' => ''];
+    }
+
+    public function removeRecipeRow($index)
+    {
+        unset($this->recipeRows[$index]);
+        $this->recipeRows = array_values($this->recipeRows);
+    }
+
+    public function saveRecipe()
+    {
+        $this->validate([
+            'recipeRows.*.inventory_item_id' => 'required|exists:inventory_items,id',
+            'recipeRows.*.unit_id' => 'required|exists:units,id',
+            'recipeRows.*.quantity' => 'required|numeric|min:0.0001',
+        ]);
+
+        // Una unidad que no sea la base ni una alterna del ítem impediría
+        // descontar ese ingrediente al vender.
+        $items = InventoryItem::with('itemUnits')
+            ->whereIn('id', collect($this->recipeRows)->pluck('inventory_item_id'))
+            ->get()
+            ->keyBy('id');
+
+        foreach ($this->recipeRows as $index => $row) {
+            $item = $items[$row['inventory_item_id']];
+
+            if ((int) $row['unit_id'] !== (int) $item->base_unit_id && !$item->itemUnits->contains('unit_id', (int) $row['unit_id'])) {
+                $this->addError("recipeRows.{$index}.unit_id", "Esta unidad no está configurada para {$item->name}.");
+            }
+        }
+
+        // Cada producto va una sola vez, con su cantidad total: el inventario y
+        // el armador de picadas lo identifican por producto.
+        collect($this->recipeRows)
+            ->map(fn ($row) => (int) $row['inventory_item_id'])
+            ->duplicates()
+            ->each(fn ($itemId, $index) => $this->addError(
+                "recipeRows.{$index}.inventory_item_id",
+                trim($items[$itemId]->name) . ' ya está en la ficha. Déjalo una sola vez con la cantidad total (ej. 2).'
+            ));
+
+        if ($this->getErrorBag()->isNotEmpty()) {
+            return;
+        }
+
+        $product = Product::findOrFail($this->recipeProductId);
+
+        $product->recipeIngredients()->delete();
+
+        foreach ($this->recipeRows as $row) {
+            RecipeIngredient::create([
+                'product_id' => $product->id,
+                'inventory_item_id' => $row['inventory_item_id'],
+                'unit_id' => $row['unit_id'],
+                'quantity' => $row['quantity'],
+            ]);
+        }
+
+        $this->dispatch('success');
+        $this->dispatch('recipe-saved');
     }
 }

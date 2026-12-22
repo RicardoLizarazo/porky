@@ -94,6 +94,15 @@
                                     <span class="badge badge-{{ $is_paid ? 'success' : 'warning' }}">
                                         {{ $is_paid ? 'Pagado' : 'Pendiente' }}
                                     </span>
+                                @elseif($delivery_payments)
+                                    @foreach($delivery_payments as $payment)
+                                        <div>
+                                            <strong>{{ $payment['name'] }}</strong>
+                                            @if(count($delivery_payments) > 1)
+                                                ${{ number_format($payment['amount'], 0, ',', '.') }}
+                                            @endif
+                                        </div>
+                                    @endforeach
                                 @else
                                     <strong>{{ ucfirst($payment_method) }}</strong>
                                 @endif
@@ -211,6 +220,18 @@
                                 <tr>
                                     <td>
                                         {{ $item['name'] }}
+                                        @foreach($item['modifications'] ?? [] as $change)
+                                            <br>
+                                            <small class="text-danger">
+                                                <i class="fas fa-exchange-alt"></i> {{ $change }}
+                                            </small>
+                                        @endforeach
+                                        @if(!empty($item['base_price']))
+                                            <br>
+                                            <small class="text-muted">
+                                                Valor de carta: $ {{ number_format($item['base_price'], 0, ',', '.') }}
+                                            </small>
+                                        @endif
                                         @if(!empty($item['comment']))
                                             <br>
                                             <small class="text-muted">

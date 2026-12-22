@@ -5,11 +5,10 @@ namespace App\Livewire;
 use Livewire\Component;
 use Livewire\Attributes\On;
 use Spatie\Permission\Models\Role;
-use Spatie\Permission\Models\Permission;
+use App\Models\Permission;
 use Livewire\Attributes\Validate;
 use Livewire\Attributes\Locked;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Auth;
 
 class Roles extends Component
@@ -42,34 +41,14 @@ class Roles extends Component
     }
 
     /**
-     * ✅ Propiedad computada para agrupar permisos por módulo en español
+     * Propiedad computada para agrupar permisos por módulo en español.
+     * Usa las traducciones centralizadas en App\Models\Permission.
      */
     public function getGroupedPermissionsProperty()
     {
-        $modules = [
-            'employees'         => 'Empleados',
-            'users'             => 'Usuarios',
-            'roles'             => 'Roles',
-            'permissions'       => 'Permisos',
-            'approval_profiles' => 'Perfiles de aprobación',
-            'audit_logs'        => 'Registros de auditoría',
-            'consultations'     => 'Consultas',
-            'dashboard'         => 'Panel',
-            'settings'          => 'Configuración',
-            'reports'           => 'Reportes',
-            'system'            => 'Sistema',
-            'contacts'          => 'Contactos',
-            'specialists'       => 'Especialistas',
-            'accounting'        => 'Contabilidad',
-        ];
-
-        return collect($this->permissions)->groupBy(function ($permission) use ($modules) {
-            $name = $permission->name ?? '';
-            $parts = explode('.', $name);
-            $mod = $parts[0] ?? 'general';
-
-            return $modules[$mod] ?? Str::headline($mod);
-        })->sortKeys(); // Ordenar alfabéticamente por módulo
+        return collect($this->permissions)
+            ->groupBy(fn ($permission) => $permission->module_label)
+            ->sortKeys();
     }
 
     public function render()

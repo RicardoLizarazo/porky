@@ -6,6 +6,7 @@ use App\Models\InventoryItem;
 use Illuminate\Database\Eloquent\Builder;
 use Rappasoft\LaravelLivewireTables\DataTableComponent;
 use Rappasoft\LaravelLivewireTables\Views\Column;
+use Rappasoft\LaravelLivewireTables\Views\Filters\SelectFilter;
 
 class InventoryItemsTable extends DataTableComponent
 {
@@ -45,9 +46,14 @@ class InventoryItemsTable extends DataTableComponent
 
             Column::make("Stock", "stock")
                 ->sortable()
-                ->format(fn($value, $row) =>
-                    number_format($value, 2) . ' ' . ($row->baseUnit->abbreviation ?? '')
-                ),
+                ->format(function ($value, $row) {
+                    $text = e(number_format($value, 2) . ' ' . ($row->baseUnit->abbreviation ?? ''));
+
+                    // Resaltar stock negativo
+                    return $value < 0
+                        ? '<span class="text-danger font-weight-bold">' . $text . '</span>'
+                        : $text;
+                })->html(),
 
             Column::make("Costo promedio", "average_cost")
                 ->sortable()
@@ -67,6 +73,25 @@ class InventoryItemsTable extends DataTableComponent
                 ->format(fn($value, $row) =>
                     view('inventory.inventory-items.actions', ['item' => $row])
                 )->html(),
+        ];
+    }
+
+    public function filters(): array
+    {
+        return [
+            SelectFilter::make('Stock', 'stock_status')
+                ->options([
+                    '' => 'Todos',
+                    'negative' => 'Negativo',
+                    'zero' => 'En cero',
+                    'positive' => 'Positivo',
+                ])
+                ->filter(fn(Builder $builder, string $value) => match ($value) {
+                    'negative' => $builder->where('inventory_items.stock', '<', 0),
+                    'zero' => $builder->where('inventory_items.stock', '=', 0),
+                    'positive' => $builder->where('inventory_items.stock', '>', 0),
+                    default => null,
+                }),
         ];
     }
 

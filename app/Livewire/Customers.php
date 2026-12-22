@@ -146,7 +146,8 @@ class Customers extends Component
         $this->name = $customer->name;
         $this->email = $customer->email;
         $this->telephone = $customer->telephone;
-        $this->status = $customer->status;
+        // 1/0 y no booleano: el select compara contra las opciones "1"/"0"
+        $this->status = $customer->status ? 1 : 0;
 
         // 🔥 cargar TODAS las direcciones
         $this->addresses = $customer->addresses->map(function ($addr) {

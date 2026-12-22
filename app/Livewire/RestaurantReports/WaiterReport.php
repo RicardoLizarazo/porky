@@ -73,8 +73,27 @@ class WaiterReport extends Component
             ->get()
             ->groupBy('user_id');
 
-        // 4. Combinar
-        $this->salesByWaiter = $waiters->map(function ($waiter) use ($paymentsByWaiter) {
+        // 4. Costo de lo vendido por mesero (para calcular utilidad),
+        // excluyendo empaques/aseo
+        $costsByWaiter = DB::table('inventory_movements as im')
+            ->join('order_details as od', function ($join) {
+                $join->on('od.id', '=', 'im.reference_id')
+                    ->where('im.reference_type', '=', \App\Models\OrderDetail::class);
+            })
+            ->join('orders as o', 'o.id', '=', 'od.order_id')
+            ->join('inventory_items as ii', 'ii.id', '=', 'im.inventory_item_id')
+            ->whereIn('im.type', ['sale_out', 'sale_reversal_in'])
+            ->whereNotIn('ii.type', ['packaging', 'cleaning'])
+            ->where('o.is_paid', 1)
+            ->when($this->location_id, fn($q) => $q->where('o.location_id', $this->location_id))
+            ->when($this->floor_id, fn($q) => $q->where('o.floor_id', $this->floor_id))
+            ->whereBetween('o.created_at', $this->getDateRange())
+            ->select('o.user_id', DB::raw('SUM(-im.quantity * im.unit_cost) as cost'))
+            ->groupBy('o.user_id')
+            ->pluck('cost', 'user_id');
+
+        // 5. Combinar
+        $this->salesByWaiter = $waiters->map(function ($waiter) use ($paymentsByWaiter, $costsByWaiter) {
 
             $methodTotals = [];
             foreach ($this->paymentMethods as $method) {
@@ -89,6 +108,8 @@ class WaiterReport extends Component
             }
 
             $waiter->payments = $methodTotals;
+            $waiter->cost = (float) ($costsByWaiter[$waiter->user_id] ?? 0);
+            $waiter->utility = (float) $waiter->total - $waiter->cost;
 
             return $waiter;
         });

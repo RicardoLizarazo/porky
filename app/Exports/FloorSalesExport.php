@@ -20,28 +20,57 @@ class FloorSalesExport implements FromCollection, WithHeadings, WithStyles
 
     public function collection()
     {
-        return DB::table('orders')
+        $range = [$this->dateFrom . ' 00:00:00', $this->dateTo . ' 23:59:59'];
+
+        $floors = DB::table('orders')
             ->leftJoin('floors', 'orders.floor_id', '=', 'floors.id')
             ->select(
-                'floors.name as Piso',
-                DB::raw('COUNT(orders.id) as Pedidos'),
-                DB::raw('SUM(orders.total) as Total')
+                'floors.id as floor_id',
+                'floors.name as floor_name',
+                DB::raw('COUNT(orders.id) as orders_count'),
+                DB::raw('SUM(orders.total) as total')
             )
             ->where('orders.is_paid', 1)
             ->when($this->locationId, fn($q) => $q->where('orders.location_id', $this->locationId))
             ->when($this->floorId, fn($q) => $q->where('orders.floor_id', $this->floorId))
-            ->whereBetween('orders.created_at', [
-                $this->dateFrom . ' 00:00:00',
-                $this->dateTo . ' 23:59:59',
-            ])
+            ->whereBetween('orders.created_at', $range)
             ->groupBy('floors.id', 'floors.name')
-            ->orderByDesc('Total')
+            ->orderByDesc('total')
             ->get();
+
+        $costsByFloor = DB::table('inventory_movements as im')
+            ->join('order_details as od', function ($join) {
+                $join->on('od.id', '=', 'im.reference_id')
+                    ->where('im.reference_type', '=', \App\Models\OrderDetail::class);
+            })
+            ->join('orders as o', 'o.id', '=', 'od.order_id')
+            ->join('inventory_items as ii', 'ii.id', '=', 'im.inventory_item_id')
+            ->whereIn('im.type', ['sale_out', 'sale_reversal_in'])
+            ->whereNotIn('ii.type', ['packaging', 'cleaning'])
+            ->where('o.is_paid', 1)
+            ->when($this->locationId, fn($q) => $q->where('o.location_id', $this->locationId))
+            ->when($this->floorId, fn($q) => $q->where('o.floor_id', $this->floorId))
+            ->whereBetween('o.created_at', $range)
+            ->select('o.floor_id', DB::raw('SUM(-im.quantity * im.unit_cost) as cost'))
+            ->groupBy('o.floor_id')
+            ->pluck('cost', 'floor_id');
+
+        return $floors->map(function ($floor) use ($costsByFloor) {
+            $cost = (float) ($costsByFloor[$floor->floor_id] ?? 0);
+
+            return [
+                'Piso' => $floor->floor_name,
+                'Pedidos' => $floor->orders_count,
+                'Total' => $floor->total,
+                'Costo' => $cost,
+                'Utilidad' => (float) $floor->total - $cost,
+            ];
+        });
     }
 
     public function headings(): array
     {
-        return ['Piso', 'Pedidos', 'Total'];
+        return ['Piso', 'Pedidos', 'Total', 'Costo', 'Utilidad'];
     }
 
     public function styles(Worksheet $sheet)

@@ -47,6 +47,20 @@
                     </div>
                 @endif
 
+                {{-- PICADA A LA MEDIDA --}}
+                @foreach($item['modification_lines'] ?? [] as $change)
+                    <div class="picada-changes">
+                        <i class="fas fa-exchange-alt mr-1"></i>{{ $change }}
+                    </div>
+                @endforeach
+
+                @if(($item['product']['is_picada'] ?? false) && !$sentToKitchen && !$item['sent_to_kitchen'])
+                    <button type="button" class="btn-armar-picada" wire:click="customizePicada({{ $item['id'] }})">
+                        <i class="fas fa-utensils"></i>
+                        {{ empty($item['modification_lines']) ? 'Armar picada' : 'Cambiar contenido' }}
+                    </button>
+                @endif
+
                 {{-- NOTA PARA COCINA (texto libre del mesero) --}}
                 <div class="mt-2">
                     <small class="text-muted d-block mb-1">
@@ -192,6 +206,22 @@
     </div>
 @endforelse
 
+{{-- COMENTARIO DEL PEDIDO: nota informativa que se imprime en la factura de mesa --}}
+<div class="pos-order-comment mt-3">
+    <small class="text-muted d-block mb-1">
+        <i class="fas fa-comment-alt mr-1"></i>
+        Comentario para la factura
+    </small>
+
+    <textarea
+        maxlength="250"
+        rows="2"
+        class="form-control form-control-sm pos-order-comment-input"
+        placeholder="Ej: mesa junto a la ventana, cliente frecuente..."
+        wire:change="updateOrderComment($event.target.value)"
+    >{{ $order->comment }}</textarea>
+</div>
+
 @push('css')
 <style>
 .pos-qty-controls {
@@ -254,6 +284,11 @@
 .pos-kitchen-note {
     max-width: 260px;
     border-radius: 8px;
+}
+
+.pos-order-comment-input {
+    border-radius: 8px;
+    resize: none;
 }
 
 /* ---- Opciones elegidas por el mesero ---- */

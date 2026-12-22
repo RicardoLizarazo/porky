@@ -54,6 +54,10 @@
                                 @endforeach
                             </select>
                             @error('base_unit_id') <span class="invalid-feedback">{{ $message }}</span> @enderror
+                            <small class="text-muted">
+                                Usa la más pequeña en la que consumes/cuentas el producto (ej. Gramo, Mililitro,
+                                Kilogramo), aunque lo compres en otra unidad más grande (Bulto, Canal, Caja).
+                            </small>
                         </div>
                     </div>
 
