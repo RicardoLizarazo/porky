@@ -106,6 +106,7 @@ class Permission extends SpatiePermission
         'restaurant_reports.floor'      => 'Ventas por Piso',
         'restaurant_reports.table'      => 'Ventas por Mesa',
         'restaurant_reports.waiter'     => 'Ventas por Mesero',
+        'restaurant_reports.cash_closings' => 'Cierres de Caja',
         'reports.products'              => 'Productos Vendidos',
         'reports.customers'             => 'Clientes Frecuentes',
         'reports.delivery'              => 'Domiciliarios',

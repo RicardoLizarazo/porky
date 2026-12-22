@@ -801,6 +801,13 @@ return [
                     'active' => ['restaurant-reports/order-type*'],
                 ],
                 [
+                    'text' => 'Cierres de Caja',
+                    'url'  => 'restaurant-reports/cash-closings',
+                    'icon' => 'fas fa-cash-register',
+                    'can'  => 'restaurant_reports.cash_closings',
+                    'active' => ['restaurant-reports/cash-closings*'],
+                ],
+                [
                     'text' => 'Historial Despachos',
                     'url'  => 'kitchen-dispatch-history',
                     'icon' => 'fas fa-history nav-icon',

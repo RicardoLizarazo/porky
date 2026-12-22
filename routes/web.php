@@ -176,6 +176,12 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('/order-type', fn() => view('restaurant-reports.order-type'))
         ->name('order-type');
+
+        // Historial de cierres de caja (información financiera sensible: se
+        // valida el permiso también en la ruta, no solo en el menú)
+        Route::get('/cash-closings', fn() => view('restaurant-reports.cash-closing'))
+            ->middleware('can:restaurant_reports.cash_closings')
+            ->name('cash-closings');
     });
 
     Route::get('/routes', function () {return view('routes.index');})->name('routes.index');
